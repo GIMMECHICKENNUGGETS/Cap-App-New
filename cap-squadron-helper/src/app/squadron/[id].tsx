@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AnimatedButton } from '@/components/AnimatedButton';
+import { CapEmblemLogo } from '@/components/CapEmblemLogo';
 import AttendanceTab from '@/components/squadron/AttendanceTab';
 import ChainOfCommandTab from '@/components/squadron/ChainOfCommandTab';
 import EventsTab from '@/components/squadron/EventsTab';
@@ -502,6 +503,8 @@ export default function SquadronWorkspaceScreen() {
             <Text style={styles.menuBlockText}>← All Units</Text>
           </AnimatedButton>
 
+          <CapEmblemLogo size={34} />
+
           <View style={styles.titleBlock}>
             <Text style={styles.squadronTitle} numberOfLines={1}>
               {squadron.name}
@@ -640,6 +643,7 @@ export default function SquadronWorkspaceScreen() {
             {activeTab === 'events' && (
               <EventsTab
                 squadronId={squadron.id}
+                squadron={squadron}
                 members={members}
                 currentUserId={currentUserId}
                 isAdmin={isAdmin}
@@ -704,16 +708,16 @@ const styles = StyleSheet.create({
   },
   backHomeBtn: {
     backgroundColor: THEME.olive,
-    borderWidth: 1.5,
-    borderColor: THEME.oliveDark,
+    borderWidth: 2,
+    borderColor: THEME.border,
     paddingHorizontal: 20,
     paddingVertical: 11,
-    borderRadius: 10,
+    borderRadius: 5,
   },
   backHomeBtnText: { color: THEME.textOnDark, fontSize: 14, fontWeight: '800' },
   topNavShell: {
     backgroundColor: THEME.surface,
-    borderBottomWidth: 1.5,
+    borderBottomWidth: 2,
     borderBottomColor: THEME.border,
   },
   topNavInner: {
@@ -723,7 +727,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
+    gap: 10,
     paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: 10,
@@ -731,8 +735,8 @@ const styles = StyleSheet.create({
   menuBlockBtn: {
     paddingVertical: 8,
     paddingHorizontal: 12,
-    borderRadius: 10,
-    borderWidth: 1.5,
+    borderRadius: 5,
+    borderWidth: 2,
     borderColor: THEME.border,
     backgroundColor: THEME.surfaceMuted,
     flexShrink: 0,
@@ -748,23 +752,23 @@ const styles = StyleSheet.create({
   squadronSubtitle: {
     fontSize: 12,
     fontWeight: '700',
-    color: THEME.textMuted,
+    color: THEME.ochreDark,
     marginTop: 1,
   },
   roleBadge: {
     backgroundColor: THEME.surfaceMuted,
-    borderWidth: 1.5,
+    borderWidth: 2,
     borderColor: THEME.border,
-    paddingHorizontal: 12,
+    paddingHorizontal: 11,
     paddingVertical: 5,
-    borderRadius: 999,
+    borderRadius: 4,
     flexShrink: 0,
   },
   roleBadgeAdmin: { backgroundColor: THEME.oliveLight },
-  roleBadgeDev: { backgroundColor: THEME.ochre },
+  roleBadgeDev: { backgroundColor: THEME.ochre, borderColor: '#08111F' },
   roleBadgeText: { fontSize: 12, fontWeight: '800', color: THEME.ink },
   roleBadgeTextAdmin: { color: THEME.oliveDark },
-  roleBadgeTextDev: { color: THEME.ink },
+  roleBadgeTextDev: { color: '#08111F', fontWeight: '900' },
   tabStrip: { maxWidth: 1080, width: '100%', alignSelf: 'center' },
   tabStripContent: {
     paddingHorizontal: 16,
@@ -778,26 +782,26 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingVertical: 8,
     paddingHorizontal: 14,
-    borderRadius: 10,
-    borderWidth: 1.5,
+    borderRadius: 5,
+    borderWidth: 2,
     borderColor: THEME.border,
-    backgroundColor: THEME.surfaceMuted,
+    backgroundColor: THEME.bgSubtle,
   },
   tabBlockActive: {
     backgroundColor: THEME.olive,
-    borderColor: THEME.oliveDark,
+    borderColor: THEME.ochre,
   },
   tabBlockText: {
     fontSize: 13,
     fontWeight: '800',
-    color: THEME.ink,
+    color: THEME.textSecondary,
   },
   tabBlockTextActive: {
     color: THEME.textOnDark,
   },
   badgeDot: {
     backgroundColor: THEME.terracotta,
-    borderRadius: 9,
+    borderRadius: 3,
     minWidth: 20,
     height: 19,
     paddingHorizontal: 5,

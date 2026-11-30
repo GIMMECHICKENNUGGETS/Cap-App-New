@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Modal,
   ScrollView,
+  Switch,
   StyleSheet,
   Text,
   TextInput,
@@ -10,7 +11,7 @@ import {
   View,
 } from 'react-native';
 import { AnimatedButton } from '@/components/AnimatedButton';
-import { CrossPlatformDateInput } from '@/components/CrossPlatformDateTimeInput';
+import { CapEmblemLogo } from '@/components/CapEmblemLogo';
 import { isCadetOfficerNameOrRank } from '@/lib/capFormat';
 import { copyJoinCode, showAppAlert } from '@/lib/notifications';
 import { supabase } from '@/lib/supabase';
@@ -35,6 +36,18 @@ interface StreamTabProps {
   isDevUser?: boolean;
 }
 
+const WEEKDAYS: Array<{ value: number; short: string; full: string }> = [
+  { value: 0, short: 'Sun', full: 'Sunday' },
+  { value: 1, short: 'Mon', full: 'Monday' },
+  { value: 2, short: 'Tue', full: 'Tuesday' },
+  { value: 3, short: 'Wed', full: 'Wednesday' },
+  { value: 4, short: 'Thu', full: 'Thursday' },
+  { value: 5, short: 'Fri', full: 'Friday' },
+  { value: 6, short: 'Sat', full: 'Saturday' },
+];
+
+const ORDINALS = ['1st', '2nd', '3rd', '4th', '5th'];
+
 const CADET_UNIFORM_PRESETS = [
   'ABU (Airman Battle Uniform)',
   'Class B Blues (Short Sleeve)',
@@ -43,91 +56,124 @@ const CADET_UNIFORM_PRESETS = [
   'Flight Suit (CWU-27/P)',
 ];
 
-const SENIOR_UNIFORM_PRESETS = [
-  'Corporate Working Uniform / Polo',
-  'Aviator Shirt & Gray Trousers',
-  'ABU (Airman Battle Uniform)',
-  'USAF-Style Blues',
-  'Civilian Casual / PT',
-];
-
-const getCurrentMonthLabel = () =>
-  new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-
-const DEFAULT_MONTHLY_SCHEDULE: MonthlyUniformEntry[] = [
+const DEFAULT_RECURRING_SCHEDULE: MonthlyUniformEntry[] = [
   {
     week: 1,
-    label: 'Week 1',
-    date: '',
+    label: '1st Meeting of Month',
     cadetUniform: 'Class B Blues (Short Sleeve)',
-    seniorUniform: 'Aviator Shirt & Gray Trousers',
     focusTopic: 'Character Development & Open Ranks Inspection',
   },
   {
     week: 2,
-    label: 'Week 2',
-    date: '',
+    label: '2nd Meeting of Month',
     cadetUniform: 'ABU (Airman Battle Uniform)',
-    seniorUniform: 'Corporate Working Uniform / Polo',
     focusTopic: 'Aerospace Education & STEM Lab',
   },
   {
     week: 3,
-    label: 'Week 3',
-    date: '',
+    label: '3rd Meeting of Month',
     cadetUniform: 'ABU (Airman Battle Uniform)',
-    seniorUniform: 'ABU (Airman Battle Uniform)',
     focusTopic: 'Leadership, Drill & Emergency Services',
   },
   {
     week: 4,
-    label: 'Week 4',
-    date: '',
+    label: '4th Meeting of Month',
     cadetUniform: 'PT Gear (Athletic / Hydration)',
-    seniorUniform: 'Civilian Casual / PT',
     focusTopic: 'CPFT Fitness Testing & Safety Briefing',
   },
   {
     week: 5,
-    label: 'Week 5 (5th-Week Bonus)',
-    date: '',
+    label: '5th Meeting of Month (5-Week Months)',
     cadetUniform: 'ABU (Airman Battle Uniform)',
-    seniorUniform: 'Corporate Working Uniform / Polo',
-    focusTopic: 'Fun / Moral Leadership / Special Activity',
+    focusTopic: 'Moral Leadership / Fun / Squadron Activity',
   },
 ];
 
-const normalizeMonthlySchedule = (
+const normalizeRecurringSchedule = (
   raw?: MonthlyUniformEntry[] | null
 ): MonthlyUniformEntry[] => {
   if (!Array.isArray(raw) || raw.length === 0) {
-    return DEFAULT_MONTHLY_SCHEDULE.map((item) => ({ ...item }));
+    return DEFAULT_RECURRING_SCHEDULE.map((item) => ({ ...item }));
   }
   return [1, 2, 3, 4, 5].map((wk) => {
     const found = raw.find((entry) => entry && Number(entry.week) === wk);
-    const fallback = DEFAULT_MONTHLY_SCHEDULE[wk - 1];
+    const fallback = DEFAULT_RECURRING_SCHEDULE[wk - 1];
     return {
       week: wk,
       label: found?.label?.trim() || fallback.label,
-      date: found?.date || '',
       cadetUniform: found?.cadetUniform?.trim() || fallback.cadetUniform,
-      seniorUniform: found?.seniorUniform?.trim() || fallback.seniorUniform,
       focusTopic: found?.focusTopic ?? fallback.focusTopic,
     };
   });
 };
 
-const DEFAULT_BRIEFING: Required<
-  Omit<MeetingBriefing, 'monthlyUniformSchedule' | 'uniformMonth'>
-> = {
-  meetingDate: '',
-  meetingTime: '18:30 - 20:30',
-  location: 'Squadron Headquarters',
-  cadetUniform: 'ABU (Airman Battle Uniform)',
-  seniorUniform: 'Corporate Working Uniform / Polo',
-  focusTopic: 'Leadership & Aerospace Night',
-  safetyNote: 'Bring CAPID, hydration source, and notebook.',
-};
+/**
+ * Computes the upcoming occurrence (today or next matching day of week) for `dayOfWeek` (0..6),
+ * plus which occurrence of that weekday it is within its calendar month (1..5).
+ */
+function getNextWeeklyMeetingInfo(dayOfWeek: number): {
+  nextDate: Date;
+  formattedDate: string;
+  weekOfMonthIndex: number; // 1..5
+  monthName: string;
+  monthMeetings: Array<{ weekIndex: number; dateStr: string; isNext: boolean }>;
+} {
+  const safeDow =
+    typeof dayOfWeek === 'number' && dayOfWeek >= 0 && dayOfWeek <= 6
+      ? dayOfWeek
+      : 2; // Default Tuesday
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const diff = (safeDow - today.getDay() + 7) % 7;
+  const nextDate = new Date(today);
+  nextDate.setDate(today.getDate() + diff);
+
+  const weekOfMonthIndex = Math.min(5, Math.floor((nextDate.getDate() - 1) / 7) + 1);
+  const formattedDate = nextDate.toLocaleDateString('en-US', {
+    weekday: 'long',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+  const monthName = nextDate.toLocaleDateString('en-US', {
+    month: 'long',
+    year: 'numeric',
+  });
+
+  // Compute all occurrences of `safeDow` in `nextDate`'s month
+  const year = nextDate.getFullYear();
+  const month = nextDate.getMonth();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const monthMeetings: Array<{
+    weekIndex: number;
+    dateStr: string;
+    isNext: boolean;
+  }> = [];
+
+  let occurrence = 0;
+  for (let d = 1; d <= daysInMonth; d++) {
+    const candidate = new Date(year, month, d);
+    if (candidate.getDay() === safeDow) {
+      occurrence += 1;
+      monthMeetings.push({
+        weekIndex: occurrence,
+        dateStr: candidate.toLocaleDateString('en-US', {
+          month: 'short',
+          day: 'numeric',
+        }),
+        isNext: d === nextDate.getDate(),
+      });
+    }
+  }
+
+  return {
+    nextDate,
+    formattedDate,
+    weekOfMonthIndex,
+    monthName,
+    monthMeetings,
+  };
+}
 
 export default function StreamTab({
   squadron,
@@ -151,27 +197,67 @@ export default function StreamTab({
   const [confirmPost, setConfirmPost] = useState<StreamPost | null>(null);
 
   const rawBriefing = squadron?.next_meeting_briefing || {};
-  const briefing = {
-    ...DEFAULT_BRIEFING,
-    ...rawBriefing,
-    uniformMonth: rawBriefing.uniformMonth || getCurrentMonthLabel(),
-    monthlyUniformSchedule: normalizeMonthlySchedule(
-      rawBriefing.monthlyUniformSchedule
-    ),
-  };
+  const meetingDayOfWeek =
+    typeof rawBriefing.meetingDayOfWeek === 'number' &&
+    rawBriefing.meetingDayOfWeek >= 0 &&
+    rawBriefing.meetingDayOfWeek <= 6
+      ? rawBriefing.meetingDayOfWeek
+      : 2; // Default Tuesday
 
+  const autoApplySchedule =
+    typeof rawBriefing.autoApplySchedule === 'boolean'
+      ? rawBriefing.autoApplySchedule
+      : true;
+
+  const recurringSchedule = useMemo(
+    () => normalizeRecurringSchedule(rawBriefing.monthlyUniformSchedule),
+    [rawBriefing.monthlyUniformSchedule]
+  );
+
+  const weeklyComputed = useMemo(
+    () => getNextWeeklyMeetingInfo(meetingDayOfWeek),
+    [meetingDayOfWeek]
+  );
+
+  const matchedRotationEntry =
+    recurringSchedule.find((e) => e.week === weeklyComputed.weekOfMonthIndex) ||
+    recurringSchedule[0];
+
+  const effectiveCadetUniform = autoApplySchedule
+    ? matchedRotationEntry.cadetUniform
+    : rawBriefing.cadetUniform || matchedRotationEntry.cadetUniform;
+
+  const effectiveFocusTopic = autoApplySchedule
+    ? matchedRotationEntry.focusTopic ||
+      rawBriefing.focusTopic ||
+      'Weekly Squadron Meeting'
+    : rawBriefing.focusTopic ||
+      matchedRotationEntry.focusTopic ||
+      'Weekly Squadron Meeting';
+
+  const meetingTime = rawBriefing.meetingTime || '18:30 - 20:30';
+  const meetingLocation = rawBriefing.location || 'Squadron Headquarters';
+  const safetyNote =
+    rawBriefing.safetyNote ?? 'Bring CAPID, hydration source, and notebook.';
+
+  const weekdayMeta =
+    WEEKDAYS.find((w) => w.value === meetingDayOfWeek) || WEEKDAYS[2];
+
+  // Editor modal state
   const [briefModalVisible, setBriefModalVisible] = useState(false);
-  const [editorSection, setEditorSection] = useState<'next' | 'monthly'>('next');
-  const [briefDate, setBriefDate] = useState(briefing.meetingDate);
-  const [briefTime, setBriefTime] = useState(briefing.meetingTime);
-  const [briefLocation, setBriefLocation] = useState(briefing.location);
-  const [briefCadetUod, setBriefCadetUod] = useState(briefing.cadetUniform);
-  const [briefSeniorUod, setBriefSeniorUod] = useState(briefing.seniorUniform);
-  const [briefTopic, setBriefTopic] = useState(briefing.focusTopic);
-  const [briefSafety, setBriefSafety] = useState(briefing.safetyNote);
-  const [uniformMonthDraft, setUniformMonthDraft] = useState(briefing.uniformMonth);
-  const [monthlyDraft, setMonthlyDraft] = useState<MonthlyUniformEntry[]>(() =>
-    normalizeMonthlySchedule(rawBriefing.monthlyUniformSchedule)
+  const [draftDayOfWeek, setDraftDayOfWeek] = useState<number>(meetingDayOfWeek);
+  const [draftTime, setDraftTime] = useState(meetingTime);
+  const [draftLocation, setDraftLocation] = useState(meetingLocation);
+  const [draftSafety, setDraftSafety] = useState(safetyNote);
+  const [draftAutoApply, setDraftAutoApply] = useState<boolean>(autoApplySchedule);
+  const [draftOverrideUniform, setDraftOverrideUniform] = useState(
+    rawBriefing.cadetUniform || 'ABU (Airman Battle Uniform)'
+  );
+  const [draftOverrideTopic, setDraftOverrideTopic] = useState(
+    rawBriefing.focusTopic || 'Weekly Squadron Meeting'
+  );
+  const [scheduleDraft, setScheduleDraft] = useState<MonthlyUniformEntry[]>(() =>
+    normalizeRecurringSchedule(rawBriefing.monthlyUniformSchedule)
   );
   const [savingBriefing, setSavingBriefing] = useState(false);
 
@@ -184,7 +270,7 @@ export default function StreamTab({
     [currentMember?.full_name]
   );
 
-  // Admins, Cadet Officers, Event Creators, and Dev Access can edit the next squadron meetings & monthly uniforms
+  // Admins, Cadet Officers, Event Creators, and Dev Access can edit the weekly meeting day & cadet uniform schedule
   const canEditBriefing =
     isAdmin ||
     isDevUser ||
@@ -217,68 +303,63 @@ export default function StreamTab({
     }
   }, [externalPosts, fetchPosts]);
 
-  const openBriefingEditor = (initialTab: 'next' | 'monthly' = 'next') => {
-    setEditorSection(initialTab);
-    setBriefDate(briefing.meetingDate || '');
-    setBriefTime(briefing.meetingTime || '18:30 - 20:30');
-    setBriefLocation(briefing.location || 'Squadron Headquarters');
-    setBriefCadetUod(briefing.cadetUniform || 'ABU (Airman Battle Uniform)');
-    setBriefSeniorUod(
-      briefing.seniorUniform || 'Corporate Working Uniform / Polo'
+  const openBriefingEditor = () => {
+    setDraftDayOfWeek(meetingDayOfWeek);
+    setDraftTime(meetingTime);
+    setDraftLocation(meetingLocation);
+    setDraftSafety(safetyNote);
+    setDraftAutoApply(autoApplySchedule);
+    setDraftOverrideUniform(
+      rawBriefing.cadetUniform || matchedRotationEntry.cadetUniform
     );
-    setBriefTopic(briefing.focusTopic || 'Leadership & Aerospace Night');
-    setBriefSafety(
-      briefing.safetyNote || 'Bring CAPID, hydration source, and notebook.'
+    setDraftOverrideTopic(
+      rawBriefing.focusTopic ||
+        matchedRotationEntry.focusTopic ||
+        'Weekly Squadron Meeting'
     );
-    setUniformMonthDraft(briefing.uniformMonth || getCurrentMonthLabel());
-    setMonthlyDraft(
-      normalizeMonthlySchedule(squadron?.next_meeting_briefing?.monthlyUniformSchedule)
+    setScheduleDraft(
+      normalizeRecurringSchedule(
+        squadron?.next_meeting_briefing?.monthlyUniformSchedule
+      )
     );
     setBriefModalVisible(true);
   };
 
-  const updateMonthlyWeekField = (
+  const updateWeekField = (
     weekNum: number,
-    field: keyof MonthlyUniformEntry,
+    field: 'cadetUniform' | 'focusTopic',
     value: string
   ) => {
-    setMonthlyDraft((prev) =>
+    setScheduleDraft((prev) =>
       prev.map((w) => (w.week === weekNum ? { ...w, [field]: value } : w))
     );
   };
 
-  const applyWeekToNextMeeting = (entry: MonthlyUniformEntry) => {
-    setBriefCadetUod(entry.cadetUniform);
-    setBriefSeniorUod(entry.seniorUniform);
-    if (entry.focusTopic) setBriefTopic(entry.focusTopic);
-    if (entry.date) setBriefDate(entry.date);
-    setEditorSection('next');
-    showAppAlert(
-      `Loaded Week ${entry.week}`,
-      'Copied this week into Next Meeting. Click "Save Schedule" when ready.',
-      'info'
-    );
-  };
-
   const handleSaveBriefing = async () => {
+    const previewInfo = getNextWeeklyMeetingInfo(draftDayOfWeek);
+    const cleanedSchedule = scheduleDraft.map((item) => ({
+      week: item.week,
+      label: `${ORDINALS[item.week - 1]} Meeting of Month`,
+      cadetUniform: item.cadetUniform.trim() || 'ABU (Airman Battle Uniform)',
+      focusTopic: (item.focusTopic || '').trim(),
+    }));
+    const activeWeekRule =
+      cleanedSchedule.find((w) => w.week === previewInfo.weekOfMonthIndex) ||
+      cleanedSchedule[0];
+
     const nextBriefing: MeetingBriefing = {
-      meetingDate: briefDate.trim(),
-      meetingTime: briefTime.trim() || '18:30 - 20:30',
-      location: briefLocation.trim() || 'Squadron Headquarters',
-      cadetUniform: briefCadetUod.trim() || 'ABU',
-      seniorUniform: briefSeniorUod.trim() || 'Corporate Working Uniform',
-      focusTopic: briefTopic.trim() || 'Weekly Squadron Meeting',
-      safetyNote: briefSafety.trim(),
-      uniformMonth: uniformMonthDraft.trim() || getCurrentMonthLabel(),
-      monthlyUniformSchedule: monthlyDraft.map((item) => ({
-        week: item.week,
-        label: item.label || `Week ${item.week}`,
-        date: (item.date || '').trim(),
-        cadetUniform: item.cadetUniform.trim() || 'ABU (Airman Battle Uniform)',
-        seniorUniform:
-          item.seniorUniform.trim() || 'Corporate Working Uniform / Polo',
-        focusTopic: (item.focusTopic || '').trim(),
-      })),
+      meetingDayOfWeek: draftDayOfWeek,
+      meetingTime: draftTime.trim() || '18:30 - 20:30',
+      location: draftLocation.trim() || 'Squadron Headquarters',
+      autoApplySchedule: draftAutoApply,
+      cadetUniform: draftAutoApply
+        ? activeWeekRule.cadetUniform
+        : draftOverrideUniform.trim() || activeWeekRule.cadetUniform,
+      focusTopic: draftAutoApply
+        ? activeWeekRule.focusTopic || 'Weekly Squadron Meeting'
+        : draftOverrideTopic.trim() || 'Weekly Squadron Meeting',
+      safetyNote: draftSafety.trim(),
+      monthlyUniformSchedule: cleanedSchedule,
     };
 
     try {
@@ -292,7 +373,6 @@ export default function StreamTab({
       );
 
       if (rpcErr) {
-        // Fallback direct update if admin
         const { data: directData, error: directErr } = await supabase
           .from('squadrons')
           .update({ next_meeting_briefing: nextBriefing })
@@ -318,14 +398,14 @@ export default function StreamTab({
 
       setBriefModalVisible(false);
       showAppAlert(
-        'Schedule & UOD Saved',
-        'Next squadron meeting and monthly uniform rotation updated.',
+        'Meeting & Cadet UOD Saved',
+        'Weekly squadron meeting day and recurring Cadet Uniform schedule updated.',
         'success'
       );
     } catch (err: any) {
       showAppAlert(
         'Error',
-        err?.message || 'Could not update meeting schedule & monthly uniforms.',
+        err?.message || 'Could not update squadron meeting schedule.',
         'error'
       );
     } finally {
@@ -410,13 +490,16 @@ export default function StreamTab({
   const joinCode = squadron?.join_code || squadron?.code || squadron?.invite_code || '';
 
   const ANNOUNCEMENT_TAGS = ['UOD', 'Safety', 'Ops / ES', 'Aerospace', 'Cadet Staff'];
+  const selectedDraftDayMeta =
+    WEEKDAYS.find((w) => w.value === draftDayOfWeek) || WEEKDAYS[2];
 
   return (
     <View style={styles.container}>
       <View style={styles.banner}>
         <View style={styles.bannerTopRow}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.bannerOverline}>CIVIL AIR PATROL • SQUADRON BULLETIN</Text>
+          <CapEmblemLogo size={54} />
+          <View style={{ flex: 1, minWidth: 180 }}>
+            <Text style={styles.bannerOverline}>CIVIL AIR PATROL • SQUADRON COMMAND</Text>
             <Text style={styles.bannerTitle}>{bannerTitle}</Text>
             {Boolean(subtitleText) && (
               <Text style={styles.bannerSubtitle}>{subtitleText}</Text>
@@ -429,70 +512,64 @@ export default function StreamTab({
               onPress={() => copyJoinCode(joinCode)}
               style={styles.bannerCodeBlock}
             >
-              <Text style={styles.bannerCodeLabel}>UNIT CODE • TAP TO COPY</Text>
+              <Text style={styles.bannerCodeLabel}>UNIT CODE • COPY</Text>
               <Text style={styles.bannerCodeValue}>{joinCode}</Text>
             </AnimatedButton>
           )}
         </View>
       </View>
 
-      {/* CAP Next Meeting & Monthly Uniform of the Day Operational Board */}
+      {/* Weekly Recurring Squadron Meeting & Auto-Applied Cadet Uniform Board */}
       <View style={styles.uodBoard}>
         <View style={styles.uodHeaderRow}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.uodOverline}>NEXT MEETING &amp; UNIFORM OF THE DAY</Text>
-            <Text style={styles.uodFocusTitle}>{briefing.focusTopic}</Text>
+          <View style={{ flex: 1, minWidth: 200 }}>
+            <View style={styles.uodOverlineRow}>
+              <Text style={styles.uodOverline}>
+                WEEKLY MEETING • EVERY {weekdayMeta.full.toUpperCase()}
+              </Text>
+              {autoApplySchedule && (
+                <View style={styles.autoSchedulePill}>
+                  <Text style={styles.autoSchedulePillText}>AUTO-APPLIED MONTHLY</Text>
+                </View>
+              )}
+            </View>
+            <Text style={styles.uodFocusTitle}>{effectiveFocusTopic}</Text>
             <Text style={styles.uodScheduleMeta}>
-              {briefing.meetingDate ? `${briefing.meetingDate} • ` : ''}
-              {briefing.meetingTime}
-              {briefing.location ? ` • ${briefing.location}` : ''}
+              Next: {weeklyComputed.formattedDate} (
+              {ORDINALS[weeklyComputed.weekOfMonthIndex - 1]} {weekdayMeta.full}) •{' '}
+              {meetingTime} • {meetingLocation}
             </Text>
           </View>
           {canEditBriefing && (
-            <View style={styles.uodEditBtnRow}>
-              <AnimatedButton
-                elevated
-                shadowOffset={2}
-                onPress={() => openBriefingEditor('next')}
-                style={styles.editBriefBtn}
-              >
-                <Text style={styles.editBriefBtnText}>Edit Next Meeting</Text>
-              </AnimatedButton>
-              <AnimatedButton
-                elevated
-                shadowOffset={2}
-                onPress={() => openBriefingEditor('monthly')}
-                style={styles.monthlyBriefBtn}
-              >
-                <Text style={styles.monthlyBriefBtnText}>Monthly Uniforms</Text>
-              </AnimatedButton>
-            </View>
+            <AnimatedButton
+              elevated
+              shadowOffset={3}
+              onPress={openBriefingEditor}
+              style={styles.editBriefBtn}
+            >
+              <Text style={styles.editBriefBtnText}>Edit Meeting &amp; UOD</Text>
+            </AnimatedButton>
           )}
         </View>
 
-        <View style={styles.uodGrid}>
-          <View style={styles.uodTile}>
-            <Text style={styles.uodTileLabel}>CADET UOD</Text>
-            <Text style={styles.uodTileValue}>{briefing.cadetUniform}</Text>
-          </View>
-          <View style={styles.uodTile}>
-            <Text style={styles.uodTileLabel}>SENIOR UOD</Text>
-            <Text style={styles.uodTileValue}>{briefing.seniorUniform}</Text>
-          </View>
+        <View style={styles.uodTile}>
+          <Text style={styles.uodTileLabel}>CADET UNIFORM OF THE DAY (UOD)</Text>
+          <Text style={styles.uodTileValue}>{effectiveCadetUniform}</Text>
         </View>
 
-        {Boolean(briefing.safetyNote) && (
+        {Boolean(safetyNote) && (
           <View style={styles.safetyStrip}>
             <Text style={styles.safetyLabel}>SAFETY / GEAR NOTE:</Text>
-            <Text style={styles.safetyText}>{briefing.safetyNote}</Text>
+            <Text style={styles.safetyText}>{safetyNote}</Text>
           </View>
         )}
 
-        {/* Monthly Weekly Uniform Schedule */}
+        {/* Current Month's Auto-Computed Weekly Cadet Uniform Rotation */}
         <View style={styles.monthlySection}>
           <View style={styles.monthlyHeaderRow}>
             <Text style={styles.monthlyHeading}>
-              MONTHLY UNIFORM ROTATION • {briefing.uniformMonth.toUpperCase()}
+              {weeklyComputed.monthName.toUpperCase()} • {weekdayMeta.full.toUpperCase()}{' '}
+              CADET UNIFORM SCHEDULE
             </Text>
             {isCadetOfficer && !isAdmin && (
               <View style={styles.cadetOfficerBadge}>
@@ -501,27 +578,48 @@ export default function StreamTab({
             )}
           </View>
           <View style={styles.monthlyGrid}>
-            {briefing.monthlyUniformSchedule.map((wk) => (
-              <View key={wk.week} style={styles.weekCard}>
-                <View style={styles.weekCardHeader}>
-                  <Text style={styles.weekBadgeText}>WEEK {wk.week}</Text>
-                  {Boolean(wk.date) && (
-                    <Text style={styles.weekDateText}>{wk.date}</Text>
+            {weeklyComputed.monthMeetings.map((mItem) => {
+              const rule =
+                recurringSchedule.find((r) => r.week === mItem.weekIndex) ||
+                recurringSchedule[0];
+              return (
+                <View
+                  key={`wk-${mItem.weekIndex}`}
+                  style={[
+                    styles.weekCard,
+                    mItem.isNext && styles.weekCardNextActive,
+                  ]}
+                >
+                  <View style={styles.weekCardHeader}>
+                    <Text
+                      style={[
+                        styles.weekBadgeText,
+                        mItem.isNext && styles.weekBadgeTextNext,
+                      ]}
+                    >
+                      {ORDINALS[mItem.weekIndex - 1].toUpperCase()} {weekdayMeta.short.toUpperCase()}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.weekDateText,
+                        mItem.isNext && styles.weekBadgeTextNext,
+                      ]}
+                    >
+                      {mItem.dateStr}
+                      {mItem.isNext ? ' • NEXT' : ''}
+                    </Text>
+                  </View>
+                  <Text style={styles.weekCadetUod} numberOfLines={2}>
+                    {rule.cadetUniform}
+                  </Text>
+                  {Boolean(rule.focusTopic) && (
+                    <Text style={styles.weekFocusText} numberOfLines={2}>
+                      {rule.focusTopic}
+                    </Text>
                   )}
                 </View>
-                <Text style={styles.weekCadetUod} numberOfLines={2}>
-                  Cadets: {wk.cadetUniform}
-                </Text>
-                <Text style={styles.weekSeniorUod} numberOfLines={1}>
-                  Seniors: {wk.seniorUniform}
-                </Text>
-                {Boolean(wk.focusTopic) && (
-                  <Text style={styles.weekFocusText} numberOfLines={2}>
-                    {wk.focusTopic}
-                  </Text>
-                )}
-              </View>
-            ))}
+              );
+            })}
           </View>
         </View>
       </View>
@@ -574,7 +672,7 @@ export default function StreamTab({
 
       {loading ? (
         <View style={styles.centeredBox}>
-          <ActivityIndicator size="large" color={THEME.olive} />
+          <ActivityIndicator size="large" color={THEME.oliveDark} />
         </View>
       ) : posts.length === 0 ? (
         <View style={styles.emptyCard}>
@@ -630,7 +728,7 @@ export default function StreamTab({
         })
       )}
 
-      {/* Edit Next Meeting & Monthly Uniforms Modal */}
+      {/* Weekly Meeting Day & Recurring Cadet Uniform Schedule Editor Modal */}
       <Modal
         animationType="fade"
         transparent
@@ -641,124 +739,142 @@ export default function StreamTab({
           <View
             style={[
               styles.modalCard,
-              { maxWidth: 560, maxHeight: Math.max(440, height * 0.88) },
+              { maxWidth: 580, maxHeight: Math.max(460, height * 0.88) },
             ]}
           >
             <Text style={styles.modalTitle}>
-              Squadron Meeting &amp; Monthly Uniform Plan
+              Weekly Squadron Meeting &amp; Cadet Uniform Editor
             </Text>
             <Text style={styles.modalSubtitle}>
-              Cadet Officers and Command Staff can configure the next squadron meeting and
-              set each week&apos;s uniform for the month.
+              Choose your recurring weekly meeting day of the week and set the Cadet
+              Uniform schedule that automatically applies across every month.
             </Text>
-
-            <View style={styles.modalTabBar}>
-              <AnimatedButton
-                onPress={() => setEditorSection('next')}
-                style={[
-                  styles.modalTabBtn,
-                  editorSection === 'next' && styles.modalTabBtnActive,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.modalTabBtnText,
-                    editorSection === 'next' && styles.modalTabBtnTextActive,
-                  ]}
-                >
-                  Next Squadron Meeting
-                </Text>
-              </AnimatedButton>
-              <AnimatedButton
-                onPress={() => setEditorSection('monthly')}
-                style={[
-                  styles.modalTabBtn,
-                  editorSection === 'monthly' && styles.modalTabBtnActive,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.modalTabBtnText,
-                    editorSection === 'monthly' && styles.modalTabBtnTextActive,
-                  ]}
-                >
-                  Monthly Uniform Schedule (Weeks 1–5)
-                </Text>
-              </AnimatedButton>
-            </View>
 
             <ScrollView
               showsVerticalScrollIndicator
               keyboardShouldPersistTaps="handled"
               nestedScrollEnabled
             >
-              {editorSection === 'next' ? (
-                <>
+              {/* Weekly Day of the Week Selector */}
+              <View style={styles.fieldBlock}>
+                <Text style={styles.fieldLabel}>
+                  Weekly Meeting Day (Repeats Every Week)
+                </Text>
+                <View style={styles.weekdaySelectorRow}>
+                  {WEEKDAYS.map((wd) => {
+                    const selected = draftDayOfWeek === wd.value;
+                    return (
+                      <AnimatedButton
+                        key={wd.value}
+                        elevated={selected}
+                        shadowOffset={2}
+                        onPress={() => setDraftDayOfWeek(wd.value)}
+                        style={[
+                          styles.weekdayBtn,
+                          selected && styles.weekdayBtnActive,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.weekdayBtnText,
+                            selected && styles.weekdayBtnTextActive,
+                          ]}
+                        >
+                          {wd.short}
+                        </Text>
+                      </AnimatedButton>
+                    );
+                  })}
+                </View>
+                <Text style={styles.helperSubText}>
+                  All regular squadron meetings occur weekly on{' '}
+                  {selectedDraftDayMeta.full}s.
+                </Text>
+              </View>
+
+              <View style={styles.twoColFields}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.fieldLabel}>Meeting Time</Text>
+                  <TextInput
+                    style={styles.fieldInput}
+                    value={draftTime}
+                    onChangeText={setDraftTime}
+                    placeholder="18:30 - 20:30"
+                    placeholderTextColor={THEME.textMuted}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.fieldLabel}>Location</Text>
+                  <TextInput
+                    style={styles.fieldInput}
+                    value={draftLocation}
+                    onChangeText={setDraftLocation}
+                    placeholder="Squadron Headquarters"
+                    placeholderTextColor={THEME.textMuted}
+                  />
+                </View>
+              </View>
+
+              <View style={styles.fieldBlock}>
+                <Text style={styles.fieldLabel}>Safety / Equipment Note</Text>
+                <TextInput
+                  style={styles.fieldInput}
+                  value={draftSafety}
+                  onChangeText={setDraftSafety}
+                  placeholder="Bring CAPID, hydration source, CAPF 161..."
+                  placeholderTextColor={THEME.textMuted}
+                />
+              </View>
+
+              {/* Auto-Apply Monthly Cadet Schedule Switch */}
+              <View style={styles.autoApplyCard}>
+                <View style={{ flex: 1, paddingRight: 12 }}>
+                  <Text style={styles.autoApplyTitle}>
+                    Auto-Apply Cadet Uniform Schedule for All Months
+                  </Text>
+                  <Text style={styles.autoApplyDesc}>
+                    Automatically sets each {selectedDraftDayMeta.full}&apos;s Cadet
+                    Uniform &amp; focus from the 1st–5th meeting pattern below every
+                    month. Turn off to set a one-week custom override.
+                  </Text>
+                </View>
+                <Switch
+                  value={draftAutoApply}
+                  onValueChange={setDraftAutoApply}
+                  trackColor={{ false: THEME.surfaceMuted, true: THEME.olive }}
+                  thumbColor={draftAutoApply ? THEME.ochre : THEME.textSecondary}
+                />
+              </View>
+
+              {!draftAutoApply && (
+                <View style={styles.weekEditorCard}>
+                  <Text style={styles.weekEditorTitle}>
+                    Single-Meeting Override (Next {selectedDraftDayMeta.full})
+                  </Text>
                   <View style={styles.fieldBlock}>
-                    <Text style={styles.fieldLabel}>Training Focus / Night Theme</Text>
+                    <Text style={styles.fieldLabel}>Override Cadet Uniform</Text>
                     <TextInput
                       style={styles.fieldInput}
-                      value={briefTopic}
-                      onChangeText={setBriefTopic}
-                      placeholder="e.g., Leadership & Drill, Aerospace Night, Safety / Moral Leadership"
-                      placeholderTextColor={THEME.textMuted}
-                    />
-                  </View>
-
-                  <View style={styles.twoColFields}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.fieldLabel}>Meeting Date (Optional)</Text>
-                      <CrossPlatformDateInput
-                        value={briefDate}
-                        onChange={setBriefDate}
-                      />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.fieldLabel}>Meeting Time</Text>
-                      <TextInput
-                        style={styles.fieldInput}
-                        value={briefTime}
-                        onChangeText={setBriefTime}
-                        placeholder="18:30 - 20:30"
-                        placeholderTextColor={THEME.textMuted}
-                      />
-                    </View>
-                  </View>
-
-                  <View style={styles.fieldBlock}>
-                    <Text style={styles.fieldLabel}>Location</Text>
-                    <TextInput
-                      style={styles.fieldInput}
-                      value={briefLocation}
-                      onChangeText={setBriefLocation}
-                      placeholder="Squadron Headquarters"
-                      placeholderTextColor={THEME.textMuted}
-                    />
-                  </View>
-
-                  <View style={styles.fieldBlock}>
-                    <Text style={styles.fieldLabel}>Cadet Uniform of the Day</Text>
-                    <TextInput
-                      style={styles.fieldInput}
-                      value={briefCadetUod}
-                      onChangeText={setBriefCadetUod}
-                      placeholder="ABU (Airman Battle Uniform)"
+                      value={draftOverrideUniform}
+                      onChangeText={setDraftOverrideUniform}
+                      placeholder="ABU / Blues / PT Gear"
                       placeholderTextColor={THEME.textMuted}
                     />
                     <View style={styles.presetWrap}>
                       {CADET_UNIFORM_PRESETS.map((u) => (
                         <AnimatedButton
-                          key={u}
-                          onPress={() => setBriefCadetUod(u)}
+                          key={`ovr-${u}`}
+                          onPress={() => setDraftOverrideUniform(u)}
                           style={[
                             styles.presetChip,
-                            briefCadetUod === u && styles.presetChipActive,
+                            draftOverrideUniform === u && styles.presetChipActive,
                           ]}
                         >
                           <Text
                             style={[
                               styles.presetChipText,
-                              briefCadetUod === u && styles.presetChipTextActive,
+                              draftOverrideUniform === u &&
+                                styles.presetChipTextActive,
                             ]}
                           >
                             {u}
@@ -768,29 +884,58 @@ export default function StreamTab({
                     </View>
                   </View>
 
-                  <View style={styles.fieldBlock}>
-                    <Text style={styles.fieldLabel}>Senior Member Uniform</Text>
+                  <View style={{ marginBottom: 4 }}>
+                    <Text style={styles.fieldLabel}>Override Training Focus</Text>
                     <TextInput
                       style={styles.fieldInput}
-                      value={briefSeniorUod}
-                      onChangeText={setBriefSeniorUod}
-                      placeholder="Corporate Working Uniform / Polo"
+                      value={draftOverrideTopic}
+                      onChangeText={setDraftOverrideTopic}
+                      placeholder="Special Inspection / Guest Speaker / FTX Prep"
+                      placeholderTextColor={THEME.textMuted}
+                    />
+                  </View>
+                </View>
+              )}
+
+              <Text style={styles.recurringSectionHeading}>
+                RECURRING MONTHLY CADET SCHEDULE (APPLIES EVERY MONTH)
+              </Text>
+
+              {scheduleDraft.map((entry) => (
+                <View key={entry.week} style={styles.weekEditorCard}>
+                  <Text style={styles.weekEditorTitle}>
+                    {ORDINALS[entry.week - 1]} {selectedDraftDayMeta.full} of Every
+                    Month
+                  </Text>
+
+                  <View style={styles.fieldBlock}>
+                    <Text style={styles.fieldLabel}>Cadet Uniform</Text>
+                    <TextInput
+                      style={styles.fieldInput}
+                      value={entry.cadetUniform}
+                      onChangeText={(val) =>
+                        updateWeekField(entry.week, 'cadetUniform', val)
+                      }
+                      placeholder="ABU / Blues / PT Gear"
                       placeholderTextColor={THEME.textMuted}
                     />
                     <View style={styles.presetWrap}>
-                      {SENIOR_UNIFORM_PRESETS.map((u) => (
+                      {CADET_UNIFORM_PRESETS.map((u) => (
                         <AnimatedButton
-                          key={u}
-                          onPress={() => setBriefSeniorUod(u)}
+                          key={`${entry.week}-c-${u}`}
+                          onPress={() =>
+                            updateWeekField(entry.week, 'cadetUniform', u)
+                          }
                           style={[
                             styles.presetChip,
-                            briefSeniorUod === u && styles.presetChipActive,
+                            entry.cadetUniform === u && styles.presetChipActive,
                           ]}
                         >
                           <Text
                             style={[
                               styles.presetChipText,
-                              briefSeniorUod === u && styles.presetChipTextActive,
+                              entry.cadetUniform === u &&
+                                styles.presetChipTextActive,
                             ]}
                           >
                             {u}
@@ -800,147 +945,20 @@ export default function StreamTab({
                     </View>
                   </View>
 
-                  <View style={styles.fieldBlock}>
-                    <Text style={styles.fieldLabel}>Safety / Equipment Reminder</Text>
+                  <View style={{ marginBottom: 2 }}>
+                    <Text style={styles.fieldLabel}>Weekly Focus / Activity</Text>
                     <TextInput
                       style={styles.fieldInput}
-                      value={briefSafety}
-                      onChangeText={setBriefSafety}
-                      placeholder="Bring CAPID, hydration source, CAPF 161..."
+                      value={entry.focusTopic || ''}
+                      onChangeText={(val) =>
+                        updateWeekField(entry.week, 'focusTopic', val)
+                      }
+                      placeholder="Character / Aerospace / Leadership & Drill / CPFT..."
                       placeholderTextColor={THEME.textMuted}
                     />
                   </View>
-                </>
-              ) : (
-                <>
-                  <View style={styles.fieldBlock}>
-                    <Text style={styles.fieldLabel}>Schedule Month Label</Text>
-                    <TextInput
-                      style={styles.fieldInput}
-                      value={uniformMonthDraft}
-                      onChangeText={setUniformMonthDraft}
-                      placeholder="e.g., December 2026"
-                      placeholderTextColor={THEME.textMuted}
-                    />
-                  </View>
-
-                  {monthlyDraft.map((entry) => (
-                    <View key={entry.week} style={styles.weekEditorCard}>
-                      <View style={styles.weekEditorHeader}>
-                        <Text style={styles.weekEditorTitle}>
-                          Week {entry.week} Meeting
-                        </Text>
-                        <AnimatedButton
-                          onPress={() => applyWeekToNextMeeting(entry)}
-                          style={styles.useAsNextBtn}
-                        >
-                          <Text style={styles.useAsNextBtnText}>
-                            Set as Next Meeting →
-                          </Text>
-                        </AnimatedButton>
-                      </View>
-
-                      <View style={styles.twoColFields}>
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.fieldLabel}>Meeting Date (Optional)</Text>
-                          <CrossPlatformDateInput
-                            value={entry.date || ''}
-                            onChange={(val) =>
-                              updateMonthlyWeekField(entry.week, 'date', val)
-                            }
-                          />
-                        </View>
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.fieldLabel}>Weekly Focus / Activity</Text>
-                          <TextInput
-                            style={styles.fieldInput}
-                            value={entry.focusTopic || ''}
-                            onChangeText={(val) =>
-                              updateMonthlyWeekField(entry.week, 'focusTopic', val)
-                            }
-                            placeholder="Aerospace / Character / PT..."
-                            placeholderTextColor={THEME.textMuted}
-                          />
-                        </View>
-                      </View>
-
-                      <View style={styles.fieldBlock}>
-                        <Text style={styles.fieldLabel}>Cadet Uniform</Text>
-                        <TextInput
-                          style={styles.fieldInput}
-                          value={entry.cadetUniform}
-                          onChangeText={(val) =>
-                            updateMonthlyWeekField(entry.week, 'cadetUniform', val)
-                          }
-                          placeholder="ABU / Blues / PT Gear"
-                          placeholderTextColor={THEME.textMuted}
-                        />
-                        <View style={styles.presetWrap}>
-                          {CADET_UNIFORM_PRESETS.map((u) => (
-                            <AnimatedButton
-                              key={`${entry.week}-c-${u}`}
-                              onPress={() =>
-                                updateMonthlyWeekField(entry.week, 'cadetUniform', u)
-                              }
-                              style={[
-                                styles.presetChip,
-                                entry.cadetUniform === u && styles.presetChipActive,
-                              ]}
-                            >
-                              <Text
-                                style={[
-                                  styles.presetChipText,
-                                  entry.cadetUniform === u &&
-                                    styles.presetChipTextActive,
-                                ]}
-                              >
-                                {u}
-                              </Text>
-                            </AnimatedButton>
-                          ))}
-                        </View>
-                      </View>
-
-                      <View style={{ marginBottom: 4 }}>
-                        <Text style={styles.fieldLabel}>Senior Uniform</Text>
-                        <TextInput
-                          style={styles.fieldInput}
-                          value={entry.seniorUniform}
-                          onChangeText={(val) =>
-                            updateMonthlyWeekField(entry.week, 'seniorUniform', val)
-                          }
-                          placeholder="Corporate Polo / Aviator / ABU"
-                          placeholderTextColor={THEME.textMuted}
-                        />
-                        <View style={styles.presetWrap}>
-                          {SENIOR_UNIFORM_PRESETS.map((u) => (
-                            <AnimatedButton
-                              key={`${entry.week}-s-${u}`}
-                              onPress={() =>
-                                updateMonthlyWeekField(entry.week, 'seniorUniform', u)
-                              }
-                              style={[
-                                styles.presetChip,
-                                entry.seniorUniform === u && styles.presetChipActive,
-                              ]}
-                            >
-                              <Text
-                                style={[
-                                  styles.presetChipText,
-                                  entry.seniorUniform === u &&
-                                    styles.presetChipTextActive,
-                                ]}
-                              >
-                                {u}
-                              </Text>
-                            </AnimatedButton>
-                          ))}
-                        </View>
-                      </View>
-                    </View>
-                  ))}
-                </>
-              )}
+                </View>
+              ))}
             </ScrollView>
 
             <View style={styles.modalFooter}>
@@ -962,7 +980,7 @@ export default function StreamTab({
                 {savingBriefing ? (
                   <ActivityIndicator size="small" color={THEME.textOnDark} />
                 ) : (
-                  <Text style={styles.postButtonText}>Save Schedule</Text>
+                  <Text style={styles.postButtonText}>Save Weekly Schedule</Text>
                 )}
               </AnimatedButton>
             </View>
@@ -1015,53 +1033,54 @@ export default function StreamTab({
 const styles = StyleSheet.create({
   container: { width: '100%' },
   banner: {
-    backgroundColor: THEME.olive,
-    borderRadius: 16,
-    borderWidth: 1.5,
-    borderColor: THEME.oliveDark,
-    padding: 20,
+    backgroundColor: '#122B52',
+    borderRadius: 6,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    padding: 18,
     marginBottom: 14,
     shadowColor: THEME.shadow,
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 1,
-    shadowRadius: 14,
+    shadowOffset: { width: 4, height: 4 },
+    shadowOpacity: 0.95,
+    shadowRadius: 0,
   },
   bannerTopRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    justifyContent: 'space-between',
     alignItems: 'center',
     gap: 14,
   },
   bannerOverline: {
-    color: THEME.ochreLight,
+    color: THEME.ochre,
     fontSize: 11,
-    fontWeight: '800',
+    fontWeight: '900',
     letterSpacing: 1.1,
-    marginBottom: 4,
+    marginBottom: 3,
   },
-  bannerTitle: { color: THEME.textOnDark, fontSize: 23, fontWeight: '900' },
+  bannerTitle: { color: THEME.textOnDark, fontSize: 22, fontWeight: '900' },
   bannerSubtitle: {
-    color: THEME.oliveLight,
+    color: THEME.textSecondary,
     fontSize: 13,
     fontWeight: '700',
-    marginTop: 4,
+    marginTop: 3,
   },
   bannerCodeBlock: {
     backgroundColor: THEME.ochre,
-    borderRadius: 12,
-    paddingHorizontal: 15,
-    paddingVertical: 9,
+    borderRadius: 5,
+    borderWidth: 2,
+    borderColor: '#0A1628',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     alignItems: 'center',
   },
   bannerCodeLabel: {
-    color: THEME.ink,
+    color: '#08111F',
     fontSize: 9,
     fontWeight: '900',
     letterSpacing: 0.8,
   },
   bannerCodeValue: {
-    color: THEME.ink,
+    color: '#08111F',
     fontSize: 18,
     fontWeight: '900',
     letterSpacing: 2.2,
@@ -1069,15 +1088,15 @@ const styles = StyleSheet.create({
   },
   uodBoard: {
     backgroundColor: THEME.surface,
-    borderRadius: 14,
-    borderWidth: 1.5,
+    borderRadius: 6,
+    borderWidth: 2,
     borderColor: THEME.border,
     padding: 16,
     marginBottom: 16,
     shadowColor: THEME.shadow,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 1,
-    shadowRadius: 10,
+    shadowOffset: { width: 4, height: 4 },
+    shadowOpacity: 0.95,
+    shadowRadius: 0,
   },
   uodHeaderRow: {
     flexDirection: 'row',
@@ -1087,12 +1106,32 @@ const styles = StyleSheet.create({
     gap: 10,
     marginBottom: 12,
   },
+  uodOverlineRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 4,
+  },
   uodOverline: {
     fontSize: 10,
     fontWeight: '900',
     letterSpacing: 0.9,
-    color: THEME.slate,
-    marginBottom: 2,
+    color: THEME.ochreDark,
+  },
+  autoSchedulePill: {
+    backgroundColor: THEME.mossLight,
+    borderWidth: 1,
+    borderColor: THEME.moss,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  autoSchedulePillText: {
+    fontSize: 9,
+    fontWeight: '900',
+    color: '#6EE7B7',
+    letterSpacing: 0.5,
   },
   uodFocusTitle: {
     fontSize: 17,
@@ -1103,70 +1142,45 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: THEME.textSecondary,
-    marginTop: 2,
-  },
-  uodEditBtnRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
+    marginTop: 3,
   },
   editBriefBtn: {
-    backgroundColor: THEME.oliveLight,
-    borderWidth: 1.5,
+    backgroundColor: THEME.olive,
+    borderWidth: 2,
     borderColor: THEME.border,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 10,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: 5,
   },
   editBriefBtnText: {
     fontSize: 12,
-    fontWeight: '800',
-    color: THEME.oliveDark,
-  },
-  monthlyBriefBtn: {
-    backgroundColor: THEME.ochreLight,
-    borderWidth: 1.5,
-    borderColor: THEME.ochre,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 10,
-  },
-  monthlyBriefBtnText: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: THEME.ink,
-  },
-  uodGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
+    fontWeight: '900',
+    color: THEME.textOnDark,
   },
   uodTile: {
-    flex: 1,
-    minWidth: 180,
     backgroundColor: THEME.surfaceMuted,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: THEME.borderMuted,
-    padding: 11,
+    borderRadius: 5,
+    borderWidth: 1.5,
+    borderColor: THEME.border,
+    padding: 12,
   },
   uodTileLabel: {
     fontSize: 10,
     fontWeight: '900',
-    color: THEME.olive,
-    letterSpacing: 0.6,
-    marginBottom: 3,
+    color: THEME.oliveDark,
+    letterSpacing: 0.7,
+    marginBottom: 4,
   },
   uodTileValue: {
-    fontSize: 14,
-    fontWeight: '800',
+    fontSize: 15,
+    fontWeight: '900',
     color: THEME.ink,
   },
   safetyStrip: {
     marginTop: 10,
     backgroundColor: THEME.ochreLight,
-    borderRadius: 10,
-    borderWidth: 1,
+    borderRadius: 5,
+    borderWidth: 1.5,
     borderColor: THEME.ochre,
     paddingHorizontal: 12,
     paddingVertical: 8,
@@ -1190,7 +1204,7 @@ const styles = StyleSheet.create({
     marginTop: 14,
     paddingTop: 12,
     borderTopWidth: 1.5,
-    borderTopColor: THEME.surfaceMuted,
+    borderTopColor: THEME.borderMuted,
   },
   monthlyHeaderRow: {
     flexDirection: 'row',
@@ -1208,11 +1222,11 @@ const styles = StyleSheet.create({
   },
   cadetOfficerBadge: {
     backgroundColor: THEME.oliveLight,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: THEME.border,
     paddingHorizontal: 8,
     paddingVertical: 3,
-    borderRadius: 7,
+    borderRadius: 4,
   },
   cadetOfficerBadgeText: {
     fontSize: 9,
@@ -1230,56 +1244,57 @@ const styles = StyleSheet.create({
     flexBasis: 175,
     minWidth: 165,
     backgroundColor: THEME.bgSubtle,
-    borderWidth: 1,
-    borderColor: THEME.border,
-    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: THEME.borderMuted,
+    borderRadius: 5,
     padding: 10,
+  },
+  weekCardNextActive: {
+    borderColor: THEME.ochre,
+    backgroundColor: THEME.surfaceMuted,
   },
   weekCardHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 4,
+    marginBottom: 5,
   },
   weekBadgeText: {
     fontSize: 10,
     fontWeight: '900',
-    color: THEME.olive,
+    color: THEME.oliveDark,
     letterSpacing: 0.5,
+  },
+  weekBadgeTextNext: {
+    color: THEME.ochreDark,
   },
   weekDateText: {
     fontSize: 10,
-    fontWeight: '700',
+    fontWeight: '800',
     color: THEME.textMuted,
   },
   weekCadetUod: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '800',
     color: THEME.ink,
   },
-  weekSeniorUod: {
+  weekFocusText: {
     fontSize: 11,
     fontWeight: '600',
     color: THEME.textSecondary,
-    marginTop: 2,
-  },
-  weekFocusText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: THEME.slateDark,
     marginTop: 4,
   },
   composerCard: {
     backgroundColor: THEME.surface,
-    borderRadius: 14,
-    borderWidth: 1.5,
+    borderRadius: 6,
+    borderWidth: 2,
     borderColor: THEME.border,
     padding: 16,
     marginBottom: 18,
     shadowColor: THEME.shadow,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 1,
-    shadowRadius: 10,
+    shadowOffset: { width: 3, height: 3 },
+    shadowOpacity: 0.9,
+    shadowRadius: 0,
   },
   composerLabel: {
     fontSize: 11,
@@ -1296,9 +1311,9 @@ const styles = StyleSheet.create({
   },
   tagChip: {
     backgroundColor: THEME.surfaceMuted,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: THEME.border,
-    borderRadius: 8,
+    borderRadius: 4,
     paddingHorizontal: 10,
     paddingVertical: 5,
   },
@@ -1319,10 +1334,10 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '500',
     color: THEME.ink,
-    backgroundColor: THEME.surfaceMuted,
+    backgroundColor: THEME.bgSubtle,
     borderWidth: 1.5,
-    borderColor: THEME.borderMuted,
-    borderRadius: 10,
+    borderColor: THEME.border,
+    borderRadius: 5,
     padding: 12,
     textAlignVertical: 'top',
   },
@@ -1337,18 +1352,18 @@ const styles = StyleSheet.create({
   composerHint: { fontSize: 12, fontWeight: '600', color: THEME.textMuted, flex: 1 },
   postButton: {
     backgroundColor: THEME.olive,
-    borderWidth: 1.5,
-    borderColor: THEME.oliveDark,
+    borderWidth: 2,
+    borderColor: THEME.border,
     paddingHorizontal: 18,
     paddingVertical: 10,
-    borderRadius: 10,
+    borderRadius: 5,
   },
-  postButtonText: { color: THEME.textOnDark, fontWeight: '800', fontSize: 14 },
+  postButtonText: { color: THEME.textOnDark, fontWeight: '900', fontSize: 14 },
   centeredBox: { paddingVertical: 40, alignItems: 'center' },
   emptyCard: {
     backgroundColor: THEME.surface,
-    borderRadius: 14,
-    borderWidth: 1.5,
+    borderRadius: 6,
+    borderWidth: 2,
     borderColor: THEME.border,
     padding: 28,
     alignItems: 'center',
@@ -1357,15 +1372,15 @@ const styles = StyleSheet.create({
   emptySubtitle: { fontSize: 13, color: THEME.textSecondary, textAlign: 'center' },
   postCard: {
     backgroundColor: THEME.surface,
-    borderRadius: 14,
-    borderWidth: 1.5,
+    borderRadius: 6,
+    borderWidth: 2,
     borderColor: THEME.border,
     padding: 16,
     marginBottom: 14,
     shadowColor: THEME.shadow,
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 1,
-    shadowRadius: 8,
+    shadowOffset: { width: 3, height: 3 },
+    shadowOpacity: 0.9,
+    shadowRadius: 0,
   },
   postHeader: {
     flexDirection: 'row',
@@ -1376,7 +1391,7 @@ const styles = StyleSheet.create({
   avatar: {
     width: 40,
     height: 40,
-    borderRadius: 12,
+    borderRadius: 5,
     backgroundColor: THEME.oliveLight,
     borderWidth: 1.5,
     borderColor: THEME.border,
@@ -1393,17 +1408,17 @@ const styles = StyleSheet.create({
     borderColor: THEME.ochre,
     paddingHorizontal: 7,
     paddingVertical: 2,
-    borderRadius: 6,
+    borderRadius: 4,
   },
-  adminTagText: { fontSize: 10, fontWeight: '900', color: THEME.ink },
+  adminTagText: { fontSize: 10, fontWeight: '900', color: THEME.ochreDark },
   postDate: { fontSize: 12, fontWeight: '600', color: THEME.textMuted, marginTop: 2 },
   deletePostBtn: {
     backgroundColor: THEME.terracottaLight,
-    borderWidth: 1,
-    borderColor: THEME.border,
+    borderWidth: 1.5,
+    borderColor: THEME.terracotta,
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 8,
+    borderRadius: 5,
   },
   deletePostBtnText: { fontSize: 11, fontWeight: '800', color: THEME.terracottaDark },
   postContent: {
@@ -1414,7 +1429,7 @@ const styles = StyleSheet.create({
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(19, 38, 64, 0.52)',
+    backgroundColor: 'rgba(3, 8, 17, 0.78)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 16,
@@ -1423,84 +1438,99 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 440,
     backgroundColor: THEME.surface,
-    borderRadius: 16,
+    borderRadius: 6,
     padding: 20,
-    borderWidth: 1.5,
+    borderWidth: 2,
     borderColor: THEME.border,
     shadowColor: THEME.shadow,
-    shadowOffset: { width: 0, height: 10 },
+    shadowOffset: { width: 5, height: 5 },
     shadowOpacity: 1,
-    shadowRadius: 20,
+    shadowRadius: 0,
   },
   modalTitle: { fontSize: 18, fontWeight: '900', color: THEME.ink, marginBottom: 4 },
   modalSubtitle: {
     fontSize: 13,
     color: THEME.textSecondary,
     lineHeight: 19,
-    marginBottom: 12,
-  },
-  modalTabBar: {
-    flexDirection: 'row',
-    backgroundColor: THEME.surfaceMuted,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: THEME.border,
-    padding: 3,
-    gap: 4,
     marginBottom: 14,
   },
-  modalTabBtn: {
-    flex: 1,
-    paddingVertical: 7,
-    paddingHorizontal: 8,
-    borderRadius: 8,
+  weekdaySelectorRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  weekdayBtn: {
+    flexGrow: 1,
+    minWidth: 58,
+    paddingVertical: 9,
+    paddingHorizontal: 10,
+    borderRadius: 5,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    backgroundColor: THEME.bgSubtle,
     alignItems: 'center',
   },
-  modalTabBtnActive: {
+  weekdayBtnActive: {
     backgroundColor: THEME.olive,
+    borderColor: THEME.ochre,
   },
-  modalTabBtnText: {
+  weekdayBtnText: {
     fontSize: 12,
-    fontWeight: '800',
-    color: THEME.ink,
-    textAlign: 'center',
+    fontWeight: '900',
+    color: THEME.textSecondary,
   },
-  modalTabBtnTextActive: {
+  weekdayBtnTextActive: {
     color: THEME.textOnDark,
+  },
+  helperSubText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: THEME.oliveDark,
+    marginTop: 6,
+  },
+  autoApplyCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: THEME.surfaceMuted,
+    borderWidth: 1.5,
+    borderColor: THEME.border,
+    borderRadius: 5,
+    padding: 12,
+    marginBottom: 14,
+  },
+  autoApplyTitle: {
+    fontSize: 13,
+    fontWeight: '900',
+    color: THEME.ink,
+    marginBottom: 2,
+  },
+  autoApplyDesc: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: THEME.textSecondary,
+    lineHeight: 16,
+  },
+  recurringSectionHeading: {
+    fontSize: 11,
+    fontWeight: '900',
+    color: THEME.ochreDark,
+    letterSpacing: 0.7,
+    marginBottom: 8,
   },
   weekEditorCard: {
     backgroundColor: THEME.bgSubtle,
     borderWidth: 1.5,
     borderColor: THEME.border,
-    borderRadius: 12,
+    borderRadius: 5,
     padding: 12,
     marginBottom: 12,
-  },
-  weekEditorHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 8,
   },
   weekEditorTitle: {
     fontSize: 14,
     fontWeight: '900',
     color: THEME.oliveDark,
-  },
-  useAsNextBtn: {
-    backgroundColor: THEME.ochreLight,
-    borderWidth: 1,
-    borderColor: THEME.ochre,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
-  },
-  useAsNextBtnText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: THEME.ink,
+    marginBottom: 8,
   },
   fieldBlock: { marginBottom: 12 },
   twoColFields: { flexDirection: 'row', gap: 10, marginBottom: 12 },
@@ -1516,7 +1546,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.surfaceMuted,
     borderWidth: 1.5,
     borderColor: THEME.border,
-    borderRadius: 10,
+    borderRadius: 5,
     paddingHorizontal: 12,
     paddingVertical: 9,
     fontSize: 14,
@@ -1530,10 +1560,10 @@ const styles = StyleSheet.create({
     marginTop: 7,
   },
   presetChip: {
-    backgroundColor: THEME.surfaceMuted,
-    borderWidth: 1,
+    backgroundColor: THEME.surface,
+    borderWidth: 1.5,
     borderColor: THEME.border,
-    borderRadius: 8,
+    borderRadius: 4,
     paddingHorizontal: 9,
     paddingVertical: 5,
   },
@@ -1543,8 +1573,8 @@ const styles = StyleSheet.create({
   },
   presetChipText: {
     fontSize: 11,
-    fontWeight: '700',
-    color: THEME.ink,
+    fontWeight: '800',
+    color: THEME.textSecondary,
   },
   presetChipTextActive: {
     color: THEME.textOnDark,
@@ -1559,18 +1589,18 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.surfaceMuted,
     paddingVertical: 9,
     paddingHorizontal: 14,
-    borderRadius: 10,
-    borderWidth: 1.5,
+    borderRadius: 5,
+    borderWidth: 2,
     borderColor: THEME.border,
   },
   cancelBtnText: { fontSize: 13, fontWeight: '800', color: THEME.ink },
   confirmDeleteBtn: {
     backgroundColor: THEME.terracotta,
-    borderWidth: 1.5,
+    borderWidth: 2,
     borderColor: THEME.terracottaDark,
     paddingVertical: 9,
     paddingHorizontal: 16,
-    borderRadius: 10,
+    borderRadius: 5,
   },
   confirmDeleteBtnText: { color: THEME.textOnDark, fontSize: 13, fontWeight: '800' },
 });

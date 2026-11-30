@@ -38,8 +38,8 @@ export function AnimatedButton({
   const animatePress = (toValue: number) => {
     Animated.spring(pressProgress, {
       toValue,
-      speed: 38,
-      bounciness: 6,
+      speed: 42,
+      bounciness: 5,
       useNativeDriver: true,
     }).start();
   };
@@ -47,7 +47,7 @@ export function AnimatedButton({
   const animateHover = (toValue: number) => {
     Animated.spring(hoverProgress, {
       toValue,
-      speed: 32,
+      speed: 34,
       bounciness: 4,
       useNativeDriver: true,
     }).start();
@@ -55,20 +55,21 @@ export function AnimatedButton({
 
   const scale = pressProgress.interpolate({
     inputRange: [0, 1],
-    outputRange: [1, 0.97],
+    outputRange: [1, 0.975],
   });
 
-  const hoverLiftY = hoverProgress.interpolate({
+  const hoverLift = hoverProgress.interpolate({
     inputRange: [0, 1],
-    outputRange: [0, -1.5],
+    outputRange: [0, -1],
   });
 
-  const pressTranslate = pressProgress.interpolate({
+  const pressOffset = pressProgress.interpolate({
     inputRange: [0, 1],
-    outputRange: [0, elevated ? 1.5 : 1],
+    outputRange: [0, elevated ? Math.min(shadowOffset, 2.5) : 1],
   });
 
-  const translateY = Animated.add(hoverLiftY, pressTranslate);
+  const translateX = pressOffset;
+  const translateY = Animated.add(hoverLift, pressOffset);
 
   return (
     <Pressable
@@ -100,15 +101,15 @@ export function AnimatedButton({
         style={[
           elevated && {
             shadowColor,
-            shadowOffset: { width: 0, height: shadowOffset },
-            shadowOpacity: disabled ? 0.3 : 1,
-            shadowRadius: shadowOffset * 2.2,
-            elevation: disabled ? 1 : 3,
+            shadowOffset: { width: shadowOffset, height: shadowOffset },
+            shadowOpacity: disabled ? 0.35 : 0.95,
+            shadowRadius: 0,
+            elevation: disabled ? 1 : 4,
           },
           disabled && styles.disabled,
           style,
           {
-            transform: [{ translateY }, { scale }],
+            transform: [{ translateX }, { translateY }, { scale }],
           },
         ]}
       >
@@ -120,6 +121,6 @@ export function AnimatedButton({
 
 const styles = StyleSheet.create({
   disabled: {
-    opacity: 0.55,
+    opacity: 0.52,
   },
 });
