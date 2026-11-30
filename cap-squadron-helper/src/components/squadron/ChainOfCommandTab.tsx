@@ -342,13 +342,37 @@ export default function ChainOfCommandTab({
           <View style={styles.childrenWrapper}>
             <View style={styles.parentDropLine} />
             {isVerticalStack ? (
-              <View style={styles.childrenVerticalColumn}>
-                {children.map((child, idx) => (
-                  <View key={child.id} style={styles.verticalChildSlot}>
-                    {idx > 0 && <View style={styles.verticalConnectorLine} />}
-                    {renderTreeBranch(child, depth + 1)}
-                  </View>
-                ))}
+              <View style={styles.verticalTreeContainer}>
+                {/* Horizontal jog from commander's center drop line slightly to the left spine */}
+                <View style={styles.verticalTopJogLine} />
+                <View style={styles.verticalChildrenList}>
+                  {children.map((child, idx) => {
+                    const isFirstChild = idx === 0;
+                    const isLastChild = idx === children.length - 1;
+                    return (
+                      <View key={child.id} style={styles.verticalChildRow}>
+                        <View style={styles.verticalSpineGutter}>
+                          <View
+                            style={[
+                              styles.verticalSpineTopHalf,
+                              isFirstChild && styles.verticalSpineFirstTop,
+                            ]}
+                          />
+                          <View
+                            style={[
+                              styles.verticalSpineBottomHalf,
+                              isLastChild && styles.verticalSpineHidden,
+                            ]}
+                          />
+                          <View style={styles.verticalBranchArm} />
+                        </View>
+                        <View style={styles.verticalChildCardWrap}>
+                          {renderTreeBranch(child, depth + 1)}
+                        </View>
+                      </View>
+                    );
+                  })}
+                </View>
               </View>
             ) : (
               <View style={styles.childrenRow}>
@@ -940,16 +964,56 @@ const styles = StyleSheet.create({
   childrenWrapper: { alignItems: 'center' },
   parentDropLine: { width: 2, height: 22, backgroundColor: LINE_COLOR },
   childrenRow: { flexDirection: 'row', alignItems: 'flex-start' },
-  childrenVerticalColumn: {
-    flexDirection: 'column',
-    alignItems: 'center',
+  verticalTreeContainer: {
+    width: 288,
     paddingHorizontal: 14,
   },
-  verticalChildSlot: { alignItems: 'center' },
-  verticalConnectorLine: {
-    width: 2,
-    height: 18,
+  verticalTopJogLine: {
+    height: 2,
+    width: 131,
+    marginLeft: 0,
+    marginTop: -1,
     backgroundColor: LINE_COLOR,
+  },
+  verticalChildrenList: {
+    flexDirection: 'column',
+    paddingTop: 4,
+  },
+  verticalChildRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+  },
+  verticalSpineGutter: {
+    width: 24,
+    position: 'relative',
+  },
+  verticalSpineTopHalf: {
+    flex: 1,
+    width: 2,
+    backgroundColor: LINE_COLOR,
+  },
+  verticalSpineFirstTop: {
+    marginTop: -4,
+  },
+  verticalSpineBottomHalf: {
+    flex: 1,
+    width: 2,
+    backgroundColor: LINE_COLOR,
+  },
+  verticalSpineHidden: {
+    backgroundColor: 'transparent',
+  },
+  verticalBranchArm: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: '50%',
+    marginTop: -1,
+    height: 2,
+    backgroundColor: LINE_COLOR,
+  },
+  verticalChildCardWrap: {
+    paddingVertical: 7,
   },
   childSlot: { alignItems: 'center', paddingHorizontal: 14 },
   busBarRow: {
