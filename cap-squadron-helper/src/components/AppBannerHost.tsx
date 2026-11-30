@@ -130,10 +130,10 @@ const styles = StyleSheet.create({
   toast: {
     width: '100%',
     maxWidth: 460,
-    borderWidth: 2,
-    borderRadius: 4,
+    borderWidth: 1.5,
+    borderRadius: 12,
     paddingRight: 14,
-    paddingVertical: 11,
+    paddingVertical: 12,
     paddingLeft: 12,
     flexDirection: 'row',
     alignItems: 'center',
@@ -143,7 +143,7 @@ const styles = StyleSheet.create({
   sideStripe: {
     width: 5,
     alignSelf: 'stretch',
-    borderRadius: 2,
+    borderRadius: 4,
   },
   textWrap: {
     flex: 1,

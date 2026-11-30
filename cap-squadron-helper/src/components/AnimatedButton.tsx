@@ -13,11 +13,6 @@ import { THEME } from '@/lib/theme';
 export interface AnimatedButtonProps extends Omit<PressableProps, 'style'> {
   style?: StyleProp<ViewStyle>;
   contentStyle?: StyleProp<ViewStyle>;
-  /**
-   * Whether to render a tactile blocky hard-offset shadow that depresses on press/hover.
-   * Defaults to false so subtle inline/chip buttons still get smooth scale/press animation
-   * without forcing a heavy shadow everywhere unless desired.
-   */
   elevated?: boolean;
   shadowOffset?: number;
   shadowColor?: string;
@@ -60,7 +55,7 @@ export function AnimatedButton({
 
   const scale = pressProgress.interpolate({
     inputRange: [0, 1],
-    outputRange: [1, 0.965],
+    outputRange: [1, 0.97],
   });
 
   const hoverLiftY = hoverProgress.interpolate({
@@ -70,16 +65,10 @@ export function AnimatedButton({
 
   const pressTranslate = pressProgress.interpolate({
     inputRange: [0, 1],
-    outputRange: [0, elevated ? shadowOffset - 1 : 1.5],
+    outputRange: [0, elevated ? 1.5 : 1],
   });
 
   const translateY = Animated.add(hoverLiftY, pressTranslate);
-  const translateX = elevated
-    ? pressProgress.interpolate({
-        inputRange: [0, 1],
-        outputRange: [0, shadowOffset - 1],
-      })
-    : 0;
 
   return (
     <Pressable
@@ -111,15 +100,15 @@ export function AnimatedButton({
         style={[
           elevated && {
             shadowColor,
-            shadowOffset: { width: shadowOffset, height: shadowOffset },
-            shadowOpacity: disabled ? 0.35 : 1,
-            shadowRadius: 0,
+            shadowOffset: { width: 0, height: shadowOffset },
+            shadowOpacity: disabled ? 0.3 : 1,
+            shadowRadius: shadowOffset * 2.2,
             elevation: disabled ? 1 : 3,
           },
           disabled && styles.disabled,
           style,
           {
-            transform: [{ translateX }, { translateY }, { scale }],
+            transform: [{ translateY }, { scale }],
           },
         ]}
       >

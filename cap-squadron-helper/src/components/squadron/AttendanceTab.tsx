@@ -11,6 +11,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { AnimatedButton } from '@/components/AnimatedButton';
 import {
   CrossPlatformDateInput,
@@ -359,21 +360,48 @@ export default function AttendanceTab({
                     {ev.event_date} • {ev.event_time}
                   </Text>
                 </View>
-                {canDelete && (
+                <View style={styles.headerActionGroup}>
                   <AnimatedButton
                     elevated
                     shadowOffset={2}
-                    onPress={() => setConfirmDeleteEvent(ev)}
-                    disabled={deletingEventId === ev.id}
-                    style={styles.deleteBtn}
+                    onPress={async () => {
+                      const csvRows = [
+                        'Full Name / Rank,Email,RSVP Status',
+                        ...evResponses.map((r) => {
+                          const m = safeMembers.find((sm) => sm.user_id === r.user_id);
+                          const fullName = (m?.full_name || 'Squadron Member').replace(/"/g, '""');
+                          const email = (m?.email || '').replace(/"/g, '""');
+                          const statusLabel = r.status === 'na' ? 'Awaiting' : r.status.toUpperCase();
+                          return `"${fullName}","${email}","${statusLabel}"`;
+                        }),
+                      ];
+                      await Clipboard.setStringAsync(csvRows.join('\n'));
+                      showAppAlert(
+                        'CAPF 60-80 Sign-In Roster Copied',
+                        'CSV attendance roster copied to clipboard for eServices / spreadsheet paste.',
+                        'success'
+                      );
+                    }}
+                    style={styles.copyRosterBtn}
                   >
-                    {deletingEventId === ev.id ? (
-                      <ActivityIndicator size="small" color={THEME.terracottaDark} />
-                    ) : (
-                      <Text style={styles.deleteBtnText}>Delete</Text>
-                    )}
+                    <Text style={styles.copyRosterBtnText}>Copy CSV</Text>
                   </AnimatedButton>
-                )}
+                  {canDelete && (
+                    <AnimatedButton
+                      elevated
+                      shadowOffset={2}
+                      onPress={() => setConfirmDeleteEvent(ev)}
+                      disabled={deletingEventId === ev.id}
+                      style={styles.deleteBtn}
+                    >
+                      {deletingEventId === ev.id ? (
+                        <ActivityIndicator size="small" color={THEME.terracottaDark} />
+                      ) : (
+                        <Text style={styles.deleteBtnText}>Delete</Text>
+                      )}
+                    </AnimatedButton>
+                  )}
+                </View>
               </View>
 
               <View style={styles.summaryStrip}>
@@ -706,19 +734,19 @@ const styles = StyleSheet.create({
   subtitle: { fontSize: 13, fontWeight: '600', color: THEME.textSecondary, marginTop: 2 },
   createBtn: {
     backgroundColor: THEME.olive,
-    borderWidth: 2,
-    borderColor: THEME.border,
+    borderWidth: 1.5,
+    borderColor: THEME.oliveDark,
     paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: 4,
+    paddingHorizontal: 15,
+    borderRadius: 10,
   },
   createBtnText: { color: THEME.textOnDark, fontSize: 13, fontWeight: '800' },
   centeredBox: { paddingVertical: 40, alignItems: 'center' },
   emptyCard: {
     backgroundColor: THEME.surface,
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderColor: THEME.border,
-    borderRadius: 6,
+    borderRadius: 14,
     padding: 30,
     alignItems: 'center',
   },
@@ -726,15 +754,15 @@ const styles = StyleSheet.create({
   emptySubtitle: { fontSize: 13, color: THEME.textSecondary, textAlign: 'center' },
   eventCard: {
     backgroundColor: THEME.surface,
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderColor: THEME.border,
-    borderRadius: 6,
+    borderRadius: 14,
     padding: 18,
     marginBottom: 16,
     shadowColor: THEME.shadow,
-    shadowOffset: { width: 3, height: 3 },
+    shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 1,
-    shadowRadius: 0,
+    shadowRadius: 8,
   },
   eventHeader: {
     flexDirection: 'row',
@@ -750,21 +778,35 @@ const styles = StyleSheet.create({
     color: THEME.oliveDark,
     marginTop: 3,
   },
+  headerActionGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  copyRosterBtn: {
+    backgroundColor: THEME.slateLight,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 9,
+  },
+  copyRosterBtnText: { fontSize: 12, fontWeight: '800', color: THEME.slateDark },
   deleteBtn: {
     backgroundColor: THEME.terracottaLight,
     borderWidth: 1.5,
     borderColor: THEME.border,
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 4,
+    borderRadius: 9,
   },
   deleteBtnText: { fontSize: 12, fontWeight: '800', color: THEME.terracottaDark },
   summaryStrip: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 },
   summaryBadge: {
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 4,
-    borderWidth: 1.5,
+    borderRadius: 8,
+    borderWidth: 1,
     borderColor: THEME.border,
   },
   summaryBadgeText: { fontSize: 12, fontWeight: '800' },
@@ -776,8 +818,8 @@ const styles = StyleSheet.create({
     gap: 10,
     backgroundColor: THEME.surfaceMuted,
     padding: 12,
-    borderRadius: 4,
-    borderWidth: 1.5,
+    borderRadius: 10,
+    borderWidth: 1,
     borderColor: THEME.border,
     marginBottom: 14,
   },
@@ -786,13 +828,13 @@ const styles = StyleSheet.create({
   rsvpChoiceBtn: {
     paddingHorizontal: 13,
     paddingVertical: 7,
-    borderRadius: 4,
-    borderWidth: 2,
+    borderRadius: 9,
+    borderWidth: 1.5,
     borderColor: THEME.border,
   },
   rsvpChoiceText: { fontSize: 12, fontWeight: '900' },
   inviteesContainer: {
-    borderTopWidth: 1.5,
+    borderTopWidth: 1,
     borderTopColor: THEME.surfaceMuted,
     paddingTop: 12,
   },
@@ -815,8 +857,8 @@ const styles = StyleSheet.create({
   statusPill: {
     paddingHorizontal: 9,
     paddingVertical: 3,
-    borderRadius: 4,
-    borderWidth: 1.5,
+    borderRadius: 8,
+    borderWidth: 1,
     borderColor: THEME.border,
     flexShrink: 0,
   },
@@ -831,7 +873,7 @@ const styles = StyleSheet.create({
   statusPillText: { fontSize: 11, fontWeight: '800' },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(31, 36, 29, 0.62)',
+    backgroundColor: 'rgba(19, 38, 64, 0.52)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 14,
@@ -840,27 +882,27 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 460,
     backgroundColor: THEME.surface,
-    borderRadius: 6,
+    borderRadius: 16,
     padding: 20,
-    borderWidth: 2.5,
+    borderWidth: 1.5,
     borderColor: THEME.border,
     shadowColor: THEME.shadow,
-    shadowOffset: { width: 6, height: 6 },
+    shadowOffset: { width: 0, height: 10 },
     shadowOpacity: 1,
-    shadowRadius: 0,
+    shadowRadius: 20,
   },
   confirmModalCard: {
     width: '100%',
     maxWidth: 400,
     backgroundColor: THEME.surface,
-    borderRadius: 6,
+    borderRadius: 16,
     padding: 20,
-    borderWidth: 2.5,
+    borderWidth: 1.5,
     borderColor: THEME.border,
     shadowColor: THEME.shadow,
-    shadowOffset: { width: 6, height: 6 },
+    shadowOffset: { width: 0, height: 10 },
     shadowOpacity: 1,
-    shadowRadius: 0,
+    shadowRadius: 20,
   },
   modalTitle: { fontSize: 18, fontWeight: '900', color: THEME.ink, marginBottom: 4 },
   modalSubtitle: { fontSize: 13, color: THEME.textSecondary, marginBottom: 16 },
@@ -875,9 +917,9 @@ const styles = StyleSheet.create({
   },
   textInput: {
     backgroundColor: THEME.surface,
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderColor: THEME.border,
-    borderRadius: 4,
+    borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 15,
@@ -893,17 +935,17 @@ const styles = StyleSheet.create({
   },
   selectAllBtn: {
     backgroundColor: THEME.surfaceMuted,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: THEME.border,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 3,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 7,
   },
   selectAllText: { fontSize: 11, fontWeight: '800', color: THEME.oliveDark },
   rosterListBox: {
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderColor: THEME.border,
-    borderRadius: 4,
+    borderRadius: 10,
     marginBottom: 16,
     backgroundColor: THEME.surface,
     overflow: 'hidden',
@@ -914,7 +956,7 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingVertical: 10,
     paddingHorizontal: 12,
-    borderBottomWidth: 1.5,
+    borderBottomWidth: 1,
     borderBottomColor: THEME.surfaceMuted,
   },
   inviteOptionRowActive: { backgroundColor: THEME.oliveLight },
@@ -922,16 +964,16 @@ const styles = StyleSheet.create({
   checkbox: {
     width: 19,
     height: 19,
-    borderRadius: 3,
-    borderWidth: 2,
+    borderRadius: 6,
+    borderWidth: 1.5,
     borderColor: THEME.border,
     backgroundColor: THEME.surface,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
-  checkboxChecked: { backgroundColor: THEME.olive },
-  checkboxLocked: { backgroundColor: THEME.slate },
+  checkboxChecked: { backgroundColor: THEME.olive, borderColor: THEME.oliveDark },
+  checkboxLocked: { backgroundColor: THEME.slate, borderColor: THEME.slateDark },
   checkboxMark: { color: THEME.textOnDark, fontSize: 12, fontWeight: '900' },
   inviteNameRow: {
     flexDirection: 'row',
@@ -944,10 +986,10 @@ const styles = StyleSheet.create({
   creatorLockPill: {
     backgroundColor: THEME.ochreLight,
     borderWidth: 1,
-    borderColor: THEME.border,
-    paddingHorizontal: 6,
+    borderColor: THEME.ochre,
+    paddingHorizontal: 7,
     paddingVertical: 2,
-    borderRadius: 3,
+    borderRadius: 6,
   },
   creatorLockPillText: { fontSize: 10, fontWeight: '800', color: THEME.ink },
   inviteMemberEmail: { fontSize: 11, fontWeight: '600', color: THEME.textMuted },
@@ -956,28 +998,28 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.surfaceMuted,
     paddingVertical: 10,
     paddingHorizontal: 14,
-    borderRadius: 4,
-    borderWidth: 2,
+    borderRadius: 10,
+    borderWidth: 1.5,
     borderColor: THEME.border,
   },
   cancelBtnText: { fontSize: 14, fontWeight: '800', color: THEME.ink },
   submitBtn: {
     backgroundColor: THEME.olive,
-    borderWidth: 2,
-    borderColor: THEME.border,
+    borderWidth: 1.5,
+    borderColor: THEME.oliveDark,
     paddingVertical: 10,
     paddingHorizontal: 18,
-    borderRadius: 4,
+    borderRadius: 10,
     alignItems: 'center',
   },
   submitBtnText: { color: THEME.textOnDark, fontSize: 14, fontWeight: '800' },
   confirmDeleteBtn: {
     backgroundColor: THEME.terracotta,
-    borderWidth: 2,
-    borderColor: THEME.border,
+    borderWidth: 1.5,
+    borderColor: THEME.terracottaDark,
     paddingVertical: 10,
     paddingHorizontal: 18,
-    borderRadius: 4,
+    borderRadius: 10,
     alignItems: 'center',
   },
   confirmDeleteBtnText: { color: THEME.textOnDark, fontSize: 14, fontWeight: '800' },

@@ -12,6 +12,8 @@ import { AnimatedButton } from '@/components/AnimatedButton';
 import AttendanceTab from '@/components/squadron/AttendanceTab';
 import ChainOfCommandTab from '@/components/squadron/ChainOfCommandTab';
 import EventsTab from '@/components/squadron/EventsTab';
+import PromotionsTab from '@/components/squadron/PromotionsTab';
+import ResourcesTab from '@/components/squadron/ResourcesTab';
 import RosterTab from '@/components/squadron/RosterTab';
 import SettingsTab from '@/components/squadron/SettingsTab';
 import StreamTab from '@/components/squadron/StreamTab';
@@ -30,12 +32,22 @@ import { supabase } from '@/lib/supabase';
 import { isDevAccessUser, THEME } from '@/lib/theme';
 import { Squadron, SquadronMember, StreamPost } from '@/types/squadron';
 
-type TabKey = 'stream' | 'events' | 'attendance' | 'roster' | 'chain' | 'settings';
+type TabKey =
+  | 'stream'
+  | 'events'
+  | 'attendance'
+  | 'promotions'
+  | 'resources'
+  | 'roster'
+  | 'chain'
+  | 'settings';
 
 const ALL_TABS: Array<{ key: TabKey; label: string }> = [
-  { key: 'stream', label: 'Stream' },
+  { key: 'stream', label: 'Stream & UOD' },
   { key: 'events', label: 'Events' },
   { key: 'attendance', label: 'Attendance' },
+  { key: 'promotions', label: 'Promotions' },
+  { key: 'resources', label: 'Resources' },
   { key: 'roster', label: 'People' },
   { key: 'chain', label: 'Chain of Command' },
   { key: 'settings', label: 'Settings' },
@@ -69,9 +81,18 @@ export default function SquadronWorkspaceScreen() {
   useEffect(() => {
     if (
       params.tab &&
-      (['stream', 'roster', 'chain', 'events', 'attendance', 'settings'] as const).includes(
-        params.tab as TabKey
-      )
+      (
+        [
+          'stream',
+          'roster',
+          'chain',
+          'events',
+          'attendance',
+          'promotions',
+          'resources',
+          'settings',
+        ] as const
+      ).includes(params.tab as TabKey)
     ) {
       setActiveTab(params.tab as TabKey);
     }
@@ -386,14 +407,22 @@ export default function SquadronWorkspaceScreen() {
     [squadron, myMember, isAdmin, isDevUser]
   );
 
+  const canViewPromotions =
+    isAdmin ||
+    isDevUser ||
+    canViewRoster ||
+    memberType.id === 'cadet' ||
+    memberType.id === 'senior';
+
   const visibleTabs = useMemo(
     () =>
       ALL_TABS.filter((tab) => {
         if (tab.key === 'roster') return canViewRoster;
         if (tab.key === 'chain') return canViewChain;
+        if (tab.key === 'promotions') return canViewPromotions;
         return true;
       }),
-    [canViewRoster, canViewChain]
+    [canViewRoster, canViewChain, canViewPromotions]
   );
 
   // If the current user's account type loses permission for the active tab, redirect gracefully
@@ -402,12 +431,15 @@ export default function SquadronWorkspaceScreen() {
       setActiveTab('events');
     } else if (activeTab === 'chain' && !canViewChain) {
       setActiveTab('events');
+    } else if (activeTab === 'promotions' && !canViewPromotions) {
+      setActiveTab('events');
     }
-  }, [activeTab, canViewRoster, canViewChain]);
+  }, [activeTab, canViewRoster, canViewChain, canViewPromotions]);
 
   const handleSelectTab = (tab: TabKey) => {
     if (tab === 'roster' && !canViewRoster) return;
     if (tab === 'chain' && !canViewChain) return;
+    if (tab === 'promotions' && !canViewPromotions) return;
     setActiveTab(tab);
     if (tab !== 'events') setSelectedEventId(null);
     if (tab === 'stream') setUnreadStream(0);
@@ -566,6 +598,7 @@ export default function SquadronWorkspaceScreen() {
             {activeTab === 'stream' && (
               <StreamTab
                 squadron={squadron}
+                setSquadron={setSquadron}
                 squadronId={squadron.id}
                 posts={posts}
                 setPosts={setPosts}
@@ -573,6 +606,23 @@ export default function SquadronWorkspaceScreen() {
                 currentUserId={currentUserId}
                 isAdmin={isAdmin}
                 isDevUser={isDevUser}
+              />
+            )}
+            {activeTab === 'promotions' && canViewPromotions && (
+              <PromotionsTab
+                squadronId={squadron.id}
+                members={members}
+                currentUserId={currentUserId}
+                isAdmin={isAdmin}
+                isDevUser={isDevUser}
+              />
+            )}
+            {activeTab === 'resources' && (
+              <ResourcesTab
+                squadronId={squadron.id}
+                members={members}
+                currentUserId={currentUserId}
+                isAdmin={isAdmin}
               />
             )}
             {activeTab === 'roster' && canViewRoster && (
@@ -651,16 +701,16 @@ const styles = StyleSheet.create({
   },
   backHomeBtn: {
     backgroundColor: THEME.olive,
-    borderWidth: 2,
-    borderColor: THEME.border,
+    borderWidth: 1.5,
+    borderColor: THEME.oliveDark,
     paddingHorizontal: 20,
     paddingVertical: 11,
-    borderRadius: 4,
+    borderRadius: 10,
   },
   backHomeBtnText: { color: THEME.textOnDark, fontSize: 14, fontWeight: '800' },
   topNavShell: {
     backgroundColor: THEME.surface,
-    borderBottomWidth: 2.5,
+    borderBottomWidth: 1.5,
     borderBottomColor: THEME.border,
   },
   topNavInner: {
@@ -678,8 +728,8 @@ const styles = StyleSheet.create({
   menuBlockBtn: {
     paddingVertical: 8,
     paddingHorizontal: 12,
-    borderRadius: 4,
-    borderWidth: 2,
+    borderRadius: 10,
+    borderWidth: 1.5,
     borderColor: THEME.border,
     backgroundColor: THEME.surfaceMuted,
     flexShrink: 0,
@@ -700,11 +750,11 @@ const styles = StyleSheet.create({
   },
   roleBadge: {
     backgroundColor: THEME.surfaceMuted,
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderColor: THEME.border,
-    paddingHorizontal: 11,
+    paddingHorizontal: 12,
     paddingVertical: 5,
-    borderRadius: 4,
+    borderRadius: 999,
     flexShrink: 0,
   },
   roleBadgeAdmin: { backgroundColor: THEME.oliveLight },
@@ -725,13 +775,14 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingVertical: 8,
     paddingHorizontal: 14,
-    borderRadius: 4,
-    borderWidth: 2,
+    borderRadius: 10,
+    borderWidth: 1.5,
     borderColor: THEME.border,
     backgroundColor: THEME.surfaceMuted,
   },
   tabBlockActive: {
     backgroundColor: THEME.olive,
+    borderColor: THEME.oliveDark,
   },
   tabBlockText: {
     fontSize: 13,
@@ -743,12 +794,10 @@ const styles = StyleSheet.create({
   },
   badgeDot: {
     backgroundColor: THEME.terracotta,
-    borderWidth: 1.5,
-    borderColor: THEME.border,
-    borderRadius: 3,
+    borderRadius: 9,
     minWidth: 20,
     height: 19,
-    paddingHorizontal: 4,
+    paddingHorizontal: 5,
     alignItems: 'center',
     justifyContent: 'center',
   },
