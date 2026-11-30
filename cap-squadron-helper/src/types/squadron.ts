@@ -1,0 +1,76 @@
+export type MemberRole = 'admin' | 'member';
+
+export type RsvpStatus = 'yes' | 'maybe' | 'no' | 'na';
+
+export interface ChainNode {
+  id: string;
+  roleTitle: string;
+  memberUserId: string | null;
+  customHolderName?: string;
+  parentId: string | null;
+}
+
+export interface Squadron {
+  id: string;
+  name: string;
+  charter_number?: string | null;
+  region?: string | null;
+  wing?: string | null;
+  state?: string | null;
+  created_by?: string | null;
+  created_at?: string;
+  join_code?: string | null;
+  code?: string | null;
+  invite_code?: string | null;
+  chain_of_command?: ChainNode[] | null;
+  chain_connections?: unknown[] | null;
+}
+
+export interface SquadronMember {
+  id: string;
+  user_id: string;
+  role: MemberRole;
+  full_name: string;
+  email: string;
+  can_create_events: boolean;
+}
+
+export interface StreamPost {
+  id: string;
+  squadron_id: string;
+  author_id: string;
+  content: string;
+  created_at: string;
+}
+
+export interface CalendarEvent {
+  id: string;
+  squadron_id: string;
+  created_by: string;
+  name: string;
+  event_date: string;
+  event_time: string;
+  location?: string | null;
+  description?: string | null;
+  invited_user_ids: string[];
+  attendance_event_id?: string | null;
+  created_at?: string;
+}
+
+export interface AttendanceEvent {
+  id: string;
+  squadron_id: string;
+  created_by: string;
+  name: string;
+  event_date: string;
+  event_time: string;
+  created_at?: string;
+}
+
+export interface EventResponse {
+  id?: string;
+  event_id: string;
+  user_id: string;
+  status: RsvpStatus;
+  updated_at?: string;
+}
