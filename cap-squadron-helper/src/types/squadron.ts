@@ -8,6 +8,7 @@ export interface ChainNode {
   memberUserId: string | null;
   customHolderName?: string;
   parentId: string | null;
+  subordinatesLayout?: 'horizontal' | 'vertical';
 }
 
 export interface Squadron {
