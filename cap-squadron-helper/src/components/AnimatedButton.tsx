@@ -8,7 +8,6 @@ import {
   StyleSheet,
   ViewStyle,
 } from 'react-native';
-import { THEME } from '@/lib/theme';
 
 export interface AnimatedButtonProps extends Omit<PressableProps, 'style'> {
   style?: StyleProp<ViewStyle>;
@@ -19,13 +18,13 @@ export interface AnimatedButtonProps extends Omit<PressableProps, 'style'> {
   children?: React.ReactNode;
 }
 
+/**
+ * Clean, responsive eServices-style blocky button without heavy offset drop-shadows.
+ */
 export function AnimatedButton({
   style,
   children,
   disabled,
-  elevated = false,
-  shadowOffset = 3,
-  shadowColor = THEME.shadow,
   onPressIn,
   onPressOut,
   onHoverIn,
@@ -36,40 +35,30 @@ export function AnimatedButton({
   const hoverProgress = useRef(new Animated.Value(0)).current;
 
   const animatePress = (toValue: number) => {
-    Animated.spring(pressProgress, {
+    Animated.timing(pressProgress, {
       toValue,
-      speed: 42,
-      bounciness: 5,
+      duration: 90,
       useNativeDriver: true,
     }).start();
   };
 
   const animateHover = (toValue: number) => {
-    Animated.spring(hoverProgress, {
+    Animated.timing(hoverProgress, {
       toValue,
-      speed: 34,
-      bounciness: 4,
+      duration: 110,
       useNativeDriver: true,
     }).start();
   };
 
   const scale = pressProgress.interpolate({
     inputRange: [0, 1],
-    outputRange: [1, 0.975],
+    outputRange: [1, 0.985],
   });
 
-  const hoverLift = hoverProgress.interpolate({
+  const opacity = hoverProgress.interpolate({
     inputRange: [0, 1],
-    outputRange: [0, -1],
+    outputRange: [1, 0.92],
   });
-
-  const pressOffset = pressProgress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, elevated ? Math.min(shadowOffset, 2.5) : 1],
-  });
-
-  const translateX = pressOffset;
-  const translateY = Animated.add(hoverLift, pressOffset);
 
   return (
     <Pressable
@@ -99,17 +88,11 @@ export function AnimatedButton({
     >
       <Animated.View
         style={[
-          elevated && {
-            shadowColor,
-            shadowOffset: { width: shadowOffset, height: shadowOffset },
-            shadowOpacity: disabled ? 0.35 : 0.95,
-            shadowRadius: 0,
-            elevation: disabled ? 1 : 4,
-          },
           disabled && styles.disabled,
           style,
           {
-            transform: [{ translateX }, { translateY }, { scale }],
+            opacity: disabled ? 0.5 : opacity,
+            transform: [{ scale }],
           },
         ]}
       >
@@ -121,6 +104,6 @@ export function AnimatedButton({
 
 const styles = StyleSheet.create({
   disabled: {
-    opacity: 0.52,
+    opacity: 0.5,
   },
 });

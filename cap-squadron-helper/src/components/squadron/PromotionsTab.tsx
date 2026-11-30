@@ -361,6 +361,7 @@ export default function PromotionsTab({
   const [filterMode, setFilterMode] = useState<'all' | 'week_requests' | 'mine'>(
     'all'
   );
+  const [cadetSearch, setCadetSearch] = useState('');
 
   const hasPromotionPermission =
     isAdmin || isDevUser || Boolean(canManagePromotions);
@@ -614,21 +615,32 @@ export default function PromotionsTab({
   }, [cadetMembers, getRecordForCadet]);
 
   const displayedCadets = useMemo(() => {
+    let base = cadetMembers;
     if (filterMode === 'week_requests' && hasPromotionPermission) {
       const ids = new Set(weeklyRequests.map((w) => w.member.user_id));
-      return cadetMembers.filter((m) => ids.has(m.user_id));
+      base = cadetMembers.filter((m) => ids.has(m.user_id));
+    } else if (filterMode === 'mine') {
+      base = cadetMembers.filter((m) => m.user_id === currentUserId);
     }
-    if (filterMode === 'mine') {
-      return cadetMembers.filter((m) => m.user_id === currentUserId);
-    }
-    // Cadets without Promotion Permission see themselves first, followed by squadron cadets (without others' private request queue)
-    return cadetMembers;
+
+    const q = cadetSearch.trim().toLowerCase();
+    if (!q) return base;
+    return base.filter((m) => {
+      const rec = getRecordForCadet(m);
+      return (
+        m.full_name.toLowerCase().includes(q) ||
+        rec.current_grade.toLowerCase().includes(q) ||
+        rec.next_achievement.toLowerCase().includes(q)
+      );
+    });
   }, [
     cadetMembers,
     filterMode,
     hasPromotionPermission,
     weeklyRequests,
     currentUserId,
+    cadetSearch,
+    getRecordForCadet,
   ]);
 
   const getPillarsForStage = (grade: string) => {
@@ -726,8 +738,6 @@ export default function PromotionsTab({
 
         {hasPromotionPermission && (
           <AnimatedButton
-            elevated={filterMode === 'week_requests'}
-            shadowOffset={2}
             onPress={() => setFilterMode('week_requests')}
             style={[
               styles.filterBtn,
@@ -744,6 +754,24 @@ export default function PromotionsTab({
             </Text>
           </AnimatedButton>
         )}
+
+        <View style={styles.cadetSearchBox}>
+          <TextInput
+            style={styles.cadetSearchInput}
+            value={cadetSearch}
+            onChangeText={setCadetSearch}
+            placeholder="Filter cadet or achievement..."
+            placeholderTextColor={THEME.textMuted}
+          />
+          {Boolean(cadetSearch) && (
+            <AnimatedButton
+              onPress={() => setCadetSearch('')}
+              style={styles.clearCadetSearchBtn}
+            >
+              <Text style={styles.clearCadetSearchText}>✕</Text>
+            </AnimatedButton>
+          )}
+        </View>
       </View>
 
       {/* This Week's Promotion / Drill / SDA Requests Queue — ONLY visible to users with Promotion Permission */}
@@ -1313,29 +1341,25 @@ const styles = StyleSheet.create({
   container: { width: '100%' },
   headerCard: {
     backgroundColor: THEME.surface,
-    borderRadius: 6,
-    borderWidth: 2,
+    borderRadius: 4,
+    borderWidth: 1,
     borderColor: THEME.border,
-    padding: 18,
+    padding: 16,
     marginBottom: 12,
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
     gap: 12,
-    shadowColor: THEME.shadow,
-    shadowOffset: { width: 3, height: 3 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
   },
   overline: {
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1,
-    color: THEME.ochreDark,
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.9,
+    color: THEME.textMuted,
     marginBottom: 3,
   },
-  title: { fontSize: 19, fontWeight: '900', color: THEME.ink },
+  title: { fontSize: 18, fontWeight: '800', color: THEME.ink },
   subtitle: {
     fontSize: 13,
     fontWeight: '500',
@@ -1364,24 +1388,52 @@ const styles = StyleSheet.create({
   filterBarRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
+    alignItems: 'center',
     gap: 8,
     marginBottom: 14,
   },
+  cadetSearchBox: {
+    marginLeft: 'auto',
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: THEME.surface,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    borderRadius: 4,
+    minWidth: 215,
+    paddingRight: 5,
+  },
+  cadetSearchInput: {
+    flex: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    fontSize: 12,
+    color: THEME.ink,
+  },
+  clearCadetSearchBtn: {
+    paddingHorizontal: 5,
+    paddingVertical: 3,
+  },
+  clearCadetSearchText: {
+    fontSize: 11,
+    color: THEME.textMuted,
+    fontWeight: '700',
+  },
   filterBtn: {
-    paddingVertical: 8,
-    paddingHorizontal: 13,
-    borderRadius: 5,
-    borderWidth: 2,
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+    borderRadius: 3,
+    borderWidth: 1,
     borderColor: THEME.border,
     backgroundColor: THEME.surface,
   },
   filterBtnActive: {
     backgroundColor: THEME.olive,
-    borderColor: THEME.ochre,
+    borderColor: '#3B82F6',
   },
   filterBtnReadyActive: {
     backgroundColor: THEME.ochre,
-    borderColor: '#08111F',
+    borderColor: THEME.ochre,
   },
   filterBtnText: {
     fontSize: 12,
@@ -1397,15 +1449,11 @@ const styles = StyleSheet.create({
   },
   weeklyQueueCard: {
     backgroundColor: THEME.surface,
-    borderRadius: 6,
-    borderWidth: 2,
+    borderRadius: 4,
+    borderWidth: 1,
     borderColor: THEME.ochre,
-    padding: 16,
-    marginBottom: 16,
-    shadowColor: THEME.shadow,
-    shadowOffset: { width: 3, height: 3 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
+    padding: 15,
+    marginBottom: 14,
   },
   weeklyQueueHeader: {
     flexDirection: 'row',
@@ -1519,15 +1567,11 @@ const styles = StyleSheet.create({
   },
   cadetCard: {
     backgroundColor: THEME.surface,
-    borderRadius: 6,
-    borderWidth: 2,
+    borderRadius: 4,
+    borderWidth: 1,
     borderColor: THEME.border,
-    padding: 16,
-    marginBottom: 14,
-    shadowColor: THEME.shadow,
-    shadowOffset: { width: 3, height: 3 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
+    padding: 15,
+    marginBottom: 12,
   },
   cadetTopRow: {
     flexDirection: 'row',
