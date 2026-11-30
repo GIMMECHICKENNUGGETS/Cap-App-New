@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -16,6 +16,7 @@ import {
   CrossPlatformDateInput,
   CrossPlatformTimeInput,
 } from '@/components/CrossPlatformDateTimeInput';
+import { isCadetOfficerNameOrRank } from '@/lib/capFormat';
 import { showAppAlert } from '@/lib/notifications';
 import { supabase } from '@/lib/supabase';
 import { THEME } from '@/lib/theme';
@@ -139,8 +140,20 @@ export default function EventsTab({
   const [selectedInvitees, setSelectedInvitees] = useState<Set<string>>(new Set());
   const [saving, setSaving] = useState(false);
 
+  const todayYmd = useMemo(() => formatYmd(new Date()), []);
+  const [viewMode, setViewMode] = useState<'calendar' | 'list'>('calendar');
+  const [calendarMonth, setCalendarMonth] = useState<{ year: number; month: number }>(() => {
+    const now = new Date();
+    return { year: now.getFullYear(), month: now.getMonth() };
+  });
+  const [selectedCalendarDate, setSelectedCalendarDate] = useState<string>(() =>
+    formatYmd(new Date())
+  );
+
   const currentMember = safeMembers.find((m) => m.user_id === currentUserId);
-  const canCreateEvents = isAdmin || Boolean(currentMember?.can_create_events);
+  const isCadetOfficer = isCadetOfficerNameOrRank(currentMember?.full_name);
+  const canCreateEvents =
+    isAdmin || isDevUser || isCadetOfficer || Boolean(currentMember?.can_create_events);
   const editingEvent = (editingId && events.find((e) => e.id === editingId)) || null;
   const requiredUserId = editingEvent?.created_by || currentUserId;
 
@@ -758,7 +771,8 @@ export default function EventsTab({
       activeEvent.created_by === currentUserId ||
       isAdmin ||
       Boolean(currentMember?.can_create_events);
-    const canModifyEvent = isAdmin || activeEvent.created_by === currentUserId;
+    const canModifyEvent =
+      isAdmin || isDevUser || isCadetOfficer || activeEvent.created_by === currentUserId;
     const hasAttendance = Boolean(activeEvent.attendance_event_id);
     const rsvpMap = new Map<string, EventResponse['status']>();
     eventResponses.forEach((r) => rsvpMap.set(r.user_id, r.status));
@@ -943,45 +957,393 @@ export default function EventsTab({
     );
   }
 
+  const openCreateModalForDate = (targetDate?: string) => {
+    setEditingId(null);
+    setEventName('');
+    setEventDate(targetDate || selectedCalendarDate || todayYmd);
+    setStartTime('18:30');
+    setEndTime('20:30');
+    setLocation('');
+    setDescription('');
+    const allIds = new Set(safeMembers.map((m) => m.user_id));
+    if (currentUserId) allIds.add(currentUserId);
+    setSelectedInvitees(allIds);
+    setModalVisible(true);
+  };
+
+  const renderEventCard = (ev: CalendarEvent) => {
+    const peopleCount = Array.isArray(ev.invited_user_ids)
+      ? ev.invited_user_ids.length
+      : 0;
+    const hasAttendance = Boolean(ev.attendance_event_id);
+    return (
+      <AnimatedButton
+        key={ev.id}
+        elevated
+        shadowOffset={3}
+        onPress={() => setActiveEvent({ id: ev.id, name: ev.name })}
+        style={styles.eventCard}
+      >
+        <View style={styles.eventCardTop}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.eventCardTitle}>{ev.name}</Text>
+            <Text style={styles.eventCardMeta}>
+              {formatDisplayDate(ev.event_date)} • {ev.event_time}
+            </Text>
+            {Boolean(ev.location) && (
+              <Text style={styles.eventCardLocation}>Location: {ev.location}</Text>
+            )}
+          </View>
+          <Text style={styles.openDashboardChevron}>Details →</Text>
+        </View>
+        <View style={styles.eventCardFooter}>
+          <View style={styles.peopleCountPill}>
+            <Text style={styles.peopleCountText}>
+              {peopleCount} {peopleCount === 1 ? 'Person' : 'People'}
+            </Text>
+          </View>
+          <View
+            style={[
+              styles.statusPill,
+              hasAttendance ? styles.statusPillSent : styles.statusPillPending,
+            ]}
+          >
+            <Text
+              style={[
+                styles.statusPillText,
+                hasAttendance ? styles.statusPillSentText : styles.statusPillPendingText,
+              ]}
+            >
+              {hasAttendance ? '✓ Attendance Requested' : 'RSVP Not Sent'}
+            </Text>
+          </View>
+        </View>
+      </AnimatedButton>
+    );
+  };
+
+  const eventsByDate = useMemo(() => {
+    const map = new Map<string, CalendarEvent[]>();
+    events.forEach((ev) => {
+      if (!ev.event_date) return;
+      const list = map.get(ev.event_date) || [];
+      list.push(ev);
+      map.set(ev.event_date, list);
+    });
+    return map;
+  }, [events]);
+
+  const calendarCells = useMemo(() => {
+    const { year, month } = calendarMonth;
+    const firstDayWeekday = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const cells: Array<{ key: string; day: number | null; ymd: string | null }> = [];
+
+    for (let i = 0; i < firstDayWeekday; i++) {
+      cells.push({ key: `pad-start-${i}`, day: null, ymd: null });
+    }
+    for (let day = 1; day <= daysInMonth; day++) {
+      const ymd = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(
+        2,
+        '0'
+      )}`;
+      cells.push({ key: ymd, day, ymd });
+    }
+    while (cells.length % 7 !== 0) {
+      cells.push({ key: `pad-end-${cells.length}`, day: null, ymd: null });
+    }
+
+    const weeks: Array<Array<{ key: string; day: number | null; ymd: string | null }>> =
+      [];
+    for (let i = 0; i < cells.length; i += 7) {
+      weeks.push(cells.slice(i, i + 7));
+    }
+    return weeks;
+  }, [calendarMonth]);
+
+  const monthHeading = useMemo(() => {
+    const d = new Date(calendarMonth.year, calendarMonth.month, 1);
+    return d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  }, [calendarMonth]);
+
+  const shiftMonth = (delta: number) => {
+    setCalendarMonth((prev) => {
+      const d = new Date(prev.year, prev.month + delta, 1);
+      return { year: d.getFullYear(), month: d.getMonth() };
+    });
+  };
+
+  const jumpToToday = () => {
+    const now = new Date();
+    setCalendarMonth({ year: now.getFullYear(), month: now.getMonth() });
+    setSelectedCalendarDate(formatYmd(now));
+  };
+
+  const selectedDateEvents = eventsByDate.get(selectedCalendarDate) || [];
+  const upcomingEvents = useMemo(
+    () => events.filter((ev) => ev.event_date >= todayYmd),
+    [events, todayYmd]
+  );
+
+  const WEEKDAY_HEADERS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
   return (
     <View style={styles.container}>
       <View style={styles.headerRow}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.title}>Squadron Schedule</Text>
+          <Text style={styles.title}>Squadron Calendar &amp; Schedule</Text>
           <Text style={styles.subtitle}>
             {isDevUser
               ? 'All scheduled events in this squadron (Dev Access).'
-              : 'Only events you are added to appear on your schedule.'}
+              : 'Interactive unit calendar showing events you are assigned to.'}
           </Text>
         </View>
-        {canCreateEvents && (
-          <AnimatedButton
-            elevated
-            shadowOffset={3}
-            onPress={() => {
-              setEditingId(null);
-              setEventName('');
-              setEventDate(formatYmd(new Date()));
-              setStartTime('18:30');
-              setEndTime('20:30');
-              setLocation('');
-              setDescription('');
-              const allIds = new Set(safeMembers.map((m) => m.user_id));
-              if (currentUserId) allIds.add(currentUserId);
-              setSelectedInvitees(allIds);
-              setModalVisible(true);
-            }}
-            style={styles.createBtn}
-          >
-            <Text style={styles.createBtnText}>+ Create Event</Text>
-          </AnimatedButton>
-        )}
+        <View style={styles.headerActionsGroup}>
+          <View style={styles.viewModeToggle}>
+            <AnimatedButton
+              onPress={() => setViewMode('calendar')}
+              style={[
+                styles.viewModeBtn,
+                viewMode === 'calendar' && styles.viewModeBtnActive,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.viewModeText,
+                  viewMode === 'calendar' && styles.viewModeTextActive,
+                ]}
+              >
+                Calendar
+              </Text>
+            </AnimatedButton>
+            <AnimatedButton
+              onPress={() => setViewMode('list')}
+              style={[
+                styles.viewModeBtn,
+                viewMode === 'list' && styles.viewModeBtnActive,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.viewModeText,
+                  viewMode === 'list' && styles.viewModeTextActive,
+                ]}
+              >
+                List ({events.length})
+              </Text>
+            </AnimatedButton>
+          </View>
+          {canCreateEvents && (
+            <AnimatedButton
+              elevated
+              shadowOffset={3}
+              onPress={() => openCreateModalForDate()}
+              style={styles.createBtn}
+            >
+              <Text style={styles.createBtnText}>+ Create Event</Text>
+            </AnimatedButton>
+          )}
+        </View>
       </View>
 
       {loading ? (
         <View style={styles.centeredBox}>
           <ActivityIndicator size="large" color={THEME.olive} />
         </View>
+      ) : viewMode === 'calendar' ? (
+        <>
+          <View style={[styles.calendarCard, isNarrow && { padding: 10 }]}>
+            <View style={styles.calendarTopBar}>
+              <View style={styles.calendarNavBtns}>
+                <AnimatedButton
+                  elevated
+                  shadowOffset={2}
+                  onPress={() => shiftMonth(-1)}
+                  style={styles.calNavBtn}
+                >
+                  <Text style={styles.calNavBtnText}>‹ Prev</Text>
+                </AnimatedButton>
+                <AnimatedButton
+                  elevated
+                  shadowOffset={2}
+                  onPress={jumpToToday}
+                  style={styles.calTodayBtn}
+                >
+                  <Text style={styles.calTodayBtnText}>Today</Text>
+                </AnimatedButton>
+                <AnimatedButton
+                  elevated
+                  shadowOffset={2}
+                  onPress={() => shiftMonth(1)}
+                  style={styles.calNavBtn}
+                >
+                  <Text style={styles.calNavBtnText}>Next ›</Text>
+                </AnimatedButton>
+              </View>
+              <Text style={styles.calendarMonthTitle}>{monthHeading}</Text>
+            </View>
+
+            <View style={styles.weekdayRow}>
+              {WEEKDAY_HEADERS.map((wd) => (
+                <View key={wd} style={styles.weekdayCell}>
+                  <Text style={styles.weekdayText}>{wd}</Text>
+                </View>
+              ))}
+            </View>
+
+            <View style={styles.calendarGrid}>
+              {calendarCells.map((week, wIdx) => (
+                <View key={`week-${wIdx}`} style={styles.calendarWeekRow}>
+                  {week.map((cell) => {
+                    if (!cell.ymd || cell.day === null) {
+                      return <View key={cell.key} style={styles.dayCellEmpty} />;
+                    }
+                    const dayEvents = eventsByDate.get(cell.ymd) || [];
+                    const isSelected = selectedCalendarDate === cell.ymd;
+                    const isToday = todayYmd === cell.ymd;
+
+                    return (
+                      <AnimatedButton
+                        key={cell.key}
+                        onPress={() => setSelectedCalendarDate(cell.ymd!)}
+                        style={[
+                          styles.dayCell,
+                          isNarrow && styles.dayCellNarrow,
+                          isToday && styles.dayCellToday,
+                          isSelected && styles.dayCellSelected,
+                        ]}
+                      >
+                        <View style={styles.dayCellHeader}>
+                          <Text
+                            style={[
+                              styles.dayNumber,
+                              isToday && styles.dayNumberToday,
+                              isSelected && styles.dayNumberSelected,
+                            ]}
+                          >
+                            {cell.day}
+                          </Text>
+                          {dayEvents.length > 0 && (
+                            <View
+                              style={[
+                                styles.dayCountBadge,
+                                isSelected && styles.dayCountBadgeSelected,
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.dayCountBadgeText,
+                                  isSelected && styles.dayCountBadgeTextSelected,
+                                ]}
+                              >
+                                {dayEvents.length}
+                              </Text>
+                            </View>
+                          )}
+                        </View>
+
+                        {!isNarrow &&
+                          dayEvents.slice(0, 2).map((ev) => (
+                            <View
+                              key={ev.id}
+                              style={[
+                                styles.dayEventChip,
+                                isSelected && styles.dayEventChipSelected,
+                              ]}
+                            >
+                              <Text
+                                numberOfLines={1}
+                                style={[
+                                  styles.dayEventChipText,
+                                  isSelected && styles.dayEventChipTextSelected,
+                                ]}
+                              >
+                                {ev.name}
+                              </Text>
+                            </View>
+                          ))}
+
+                        {isNarrow && dayEvents.length > 0 && (
+                          <View style={styles.mobileDotRow}>
+                            {dayEvents.slice(0, 3).map((ev) => (
+                              <View
+                                key={ev.id}
+                                style={[
+                                  styles.mobileEventDot,
+                                  isSelected && styles.mobileEventDotSelected,
+                                ]}
+                              />
+                            ))}
+                          </View>
+                        )}
+
+                        {!isNarrow && dayEvents.length > 2 && (
+                          <Text
+                            style={[
+                              styles.moreEventsHint,
+                              isSelected && styles.dayNumberSelected,
+                            ]}
+                          >
+                            +{dayEvents.length - 2} more
+                          </Text>
+                        )}
+                      </AnimatedButton>
+                    );
+                  })}
+                </View>
+              ))}
+            </View>
+          </View>
+
+          <View style={styles.selectedDateSection}>
+            <View style={styles.selectedDateHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.selectedDateOverline}>SELECTED DATE</Text>
+                <Text style={styles.selectedDateTitle}>
+                  {formatDisplayDate(selectedCalendarDate)}
+                </Text>
+              </View>
+              {canCreateEvents && (
+                <AnimatedButton
+                  elevated
+                  shadowOffset={2}
+                  onPress={() => openCreateModalForDate(selectedCalendarDate)}
+                  style={styles.scheduleOnDateBtn}
+                >
+                  <Text style={styles.scheduleOnDateBtnText}>+ Add on This Day</Text>
+                </AnimatedButton>
+              )}
+            </View>
+
+            {selectedDateEvents.length === 0 ? (
+              <View style={styles.emptySelectedDateCard}>
+                <Text style={styles.emptySelectedDateText}>
+                  No squadron events scheduled on {formatDisplayDate(selectedCalendarDate)}.
+                </Text>
+              </View>
+            ) : (
+              selectedDateEvents.map(renderEventCard)
+            )}
+          </View>
+
+          <View style={styles.upcomingSection}>
+            <Text style={styles.upcomingHeading}>
+              Upcoming Events ({upcomingEvents.length})
+            </Text>
+            {upcomingEvents.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <Text style={styles.emptyTitle}>No Upcoming Events</Text>
+                <Text style={styles.emptySubtitle}>
+                  {canCreateEvents
+                    ? 'Select a date above or tap "+ Create Event" to schedule the next squadron meeting or activity.'
+                    : 'Upcoming squadron events you are added to will appear here.'}
+                </Text>
+              </View>
+            ) : (
+              upcomingEvents.map(renderEventCard)
+            )}
+          </View>
+        </>
       ) : events.length === 0 ? (
         <View style={styles.emptyCard}>
           <Text style={styles.emptyTitle}>No Events Scheduled</Text>
@@ -992,56 +1354,7 @@ export default function EventsTab({
           </Text>
         </View>
       ) : (
-        events.map((ev) => {
-          const peopleCount = Array.isArray(ev.invited_user_ids)
-            ? ev.invited_user_ids.length
-            : 0;
-          const hasAttendance = Boolean(ev.attendance_event_id);
-          return (
-            <AnimatedButton
-              key={ev.id}
-              elevated
-              shadowOffset={3}
-              onPress={() => setActiveEvent({ id: ev.id, name: ev.name })}
-              style={styles.eventCard}
-            >
-              <View style={styles.eventCardTop}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.eventCardTitle}>{ev.name}</Text>
-                  <Text style={styles.eventCardMeta}>
-                    {formatDisplayDate(ev.event_date)} • {ev.event_time}
-                  </Text>
-                  {Boolean(ev.location) && (
-                    <Text style={styles.eventCardLocation}>Location: {ev.location}</Text>
-                  )}
-                </View>
-                <Text style={styles.openDashboardChevron}>Details →</Text>
-              </View>
-              <View style={styles.eventCardFooter}>
-                <View style={styles.peopleCountPill}>
-                  <Text style={styles.peopleCountText}>
-                    {peopleCount} {peopleCount === 1 ? 'Person' : 'People'}
-                  </Text>
-                </View>
-                <View
-                  style={[
-                    styles.statusPill,
-                    hasAttendance ? styles.statusPillSent : styles.statusPillPending,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.statusPillText,
-                      hasAttendance ? styles.statusPillSentText : styles.statusPillPendingText,
-                    ]}
-                  >
-                    {hasAttendance ? '✓ Attendance Requested' : 'RSVP Not Sent'}
-                  </Text>
-                </View>
-              </View>
-            </AnimatedButton>
-          );
-        })
+        events.map(renderEventCard)
       )}
 
       {renderFormModal()}
@@ -1059,6 +1372,281 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 10,
     marginBottom: 16,
+  },
+  headerActionsGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  viewModeToggle: {
+    flexDirection: 'row',
+    backgroundColor: THEME.surfaceMuted,
+    borderWidth: 1.5,
+    borderColor: THEME.border,
+    borderRadius: 10,
+    padding: 3,
+    gap: 4,
+  },
+  viewModeBtn: {
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+  },
+  viewModeBtnActive: {
+    backgroundColor: THEME.olive,
+  },
+  viewModeText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: THEME.ink,
+  },
+  viewModeTextActive: {
+    color: THEME.textOnDark,
+  },
+  calendarCard: {
+    backgroundColor: THEME.surface,
+    borderWidth: 1.5,
+    borderColor: THEME.border,
+    borderRadius: 14,
+    padding: 16,
+    marginBottom: 16,
+    shadowColor: THEME.shadow,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 1,
+    shadowRadius: 10,
+  },
+  calendarTopBar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 12,
+  },
+  calendarNavBtns: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  calNavBtn: {
+    backgroundColor: THEME.surfaceMuted,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  calNavBtnText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: THEME.ink,
+  },
+  calTodayBtn: {
+    backgroundColor: THEME.ochreLight,
+    borderWidth: 1,
+    borderColor: THEME.ochre,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  calTodayBtnText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: THEME.ink,
+  },
+  calendarMonthTitle: {
+    fontSize: 17,
+    fontWeight: '900',
+    color: THEME.oliveDark,
+  },
+  weekdayRow: {
+    flexDirection: 'row',
+    borderBottomWidth: 1,
+    borderBottomColor: THEME.surfaceMuted,
+    paddingBottom: 8,
+    marginBottom: 6,
+  },
+  weekdayCell: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  weekdayText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: THEME.textMuted,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  calendarGrid: {
+    gap: 6,
+  },
+  calendarWeekRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  dayCellEmpty: {
+    flex: 1,
+    minHeight: 54,
+    borderRadius: 10,
+    backgroundColor: 'transparent',
+  },
+  dayCell: {
+    flex: 1,
+    minHeight: 74,
+    backgroundColor: THEME.bgSubtle,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    borderRadius: 10,
+    padding: 6,
+    justifyContent: 'flex-start',
+  },
+  dayCellNarrow: {
+    minHeight: 52,
+    padding: 4,
+    alignItems: 'center',
+  },
+  dayCellToday: {
+    backgroundColor: THEME.ochreLight,
+    borderColor: THEME.ochre,
+    borderWidth: 1.5,
+  },
+  dayCellSelected: {
+    backgroundColor: THEME.olive,
+    borderColor: THEME.oliveDark,
+    borderWidth: 1.5,
+  },
+  dayCellHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    width: '100%',
+  },
+  dayNumber: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: THEME.ink,
+  },
+  dayNumberToday: {
+    color: THEME.ochreDark,
+    fontWeight: '900',
+  },
+  dayNumberSelected: {
+    color: THEME.textOnDark,
+  },
+  dayCountBadge: {
+    backgroundColor: THEME.oliveLight,
+    borderRadius: 999,
+    minWidth: 17,
+    height: 17,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dayCountBadgeSelected: {
+    backgroundColor: THEME.ochre,
+  },
+  dayCountBadgeText: {
+    fontSize: 10,
+    fontWeight: '900',
+    color: THEME.oliveDark,
+  },
+  dayCountBadgeTextSelected: {
+    color: THEME.ink,
+  },
+  dayEventChip: {
+    marginTop: 4,
+    backgroundColor: THEME.oliveLight,
+    borderRadius: 6,
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+  },
+  dayEventChipSelected: {
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+  },
+  dayEventChipText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: THEME.oliveDark,
+  },
+  dayEventChipTextSelected: {
+    color: THEME.textOnDark,
+  },
+  mobileDotRow: {
+    flexDirection: 'row',
+    gap: 3,
+    marginTop: 5,
+  },
+  mobileEventDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: THEME.olive,
+  },
+  mobileEventDotSelected: {
+    backgroundColor: THEME.ochreLight,
+  },
+  moreEventsHint: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: THEME.textSecondary,
+    marginTop: 2,
+  },
+  selectedDateSection: {
+    marginBottom: 18,
+  },
+  selectedDateHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 10,
+  },
+  selectedDateOverline: {
+    fontSize: 10,
+    fontWeight: '900',
+    color: THEME.olive,
+    letterSpacing: 0.7,
+  },
+  selectedDateTitle: {
+    fontSize: 16,
+    fontWeight: '900',
+    color: THEME.ink,
+  },
+  scheduleOnDateBtn: {
+    backgroundColor: THEME.oliveLight,
+    borderWidth: 1.5,
+    borderColor: THEME.border,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 9,
+  },
+  scheduleOnDateBtnText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: THEME.oliveDark,
+  },
+  emptySelectedDateCard: {
+    backgroundColor: THEME.surface,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    borderRadius: 12,
+    padding: 14,
+  },
+  emptySelectedDateText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: THEME.textSecondary,
+  },
+  upcomingSection: {
+    marginTop: 4,
+  },
+  upcomingHeading: {
+    fontSize: 16,
+    fontWeight: '900',
+    color: THEME.ink,
+    marginBottom: 10,
   },
   title: { fontSize: 19, fontWeight: '900', color: THEME.ink },
   subtitle: { fontSize: 13, fontWeight: '600', color: THEME.textSecondary, marginTop: 2 },

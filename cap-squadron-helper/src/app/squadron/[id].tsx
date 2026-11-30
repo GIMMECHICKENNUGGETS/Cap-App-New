@@ -224,6 +224,7 @@ export default function SquadronWorkspaceScreen() {
           full_name: formattedName,
           email,
           can_create_events: Boolean(m.can_create_events),
+          can_manage_promotions: Boolean(m.can_manage_promotions),
         };
       });
 
@@ -402,7 +403,7 @@ export default function SquadronWorkspaceScreen() {
   const isAdmin =
     isDevUser || myMember?.role === 'admin' || squadron?.created_by === currentUserId;
 
-  const { memberType, canViewRoster, canViewChain } = useMemo(
+  const { memberType, canViewRoster, canViewChain, canManagePromotions } = useMemo(
     () => getMemberTypePermissions(squadron, myMember, isAdmin, isDevUser),
     [squadron, myMember, isAdmin, isDevUser]
   );
@@ -410,6 +411,7 @@ export default function SquadronWorkspaceScreen() {
   const canViewPromotions =
     isAdmin ||
     isDevUser ||
+    canManagePromotions ||
     canViewRoster ||
     memberType.id === 'cadet' ||
     memberType.id === 'senior';
@@ -615,6 +617,7 @@ export default function SquadronWorkspaceScreen() {
                 currentUserId={currentUserId}
                 isAdmin={isAdmin}
                 isDevUser={isDevUser}
+                canManagePromotions={canManagePromotions}
               />
             )}
             {activeTab === 'resources' && (
