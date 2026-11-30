@@ -1,3 +1,5 @@
+import { MemberTypeConfig, Squadron, SquadronMember } from '@/types/squadron';
+
 const CADET_RANK_MAP: Record<string, string> = {
   'c/cadet': 'Cadet',
   'c/ab': 'C/AB',
@@ -38,9 +40,179 @@ const SENIOR_RANKS: Array<{ regex: RegExp; canonical: string }> = [
   { regex: /^(?:sm|senior\s*member)\b/i, canonical: 'SM' },
 ];
 
-function extractBaseNameAndRank(raw: string): { baseName: string; detectedRank: string | null } {
+export const DEFAULT_MEMBER_TYPES: MemberTypeConfig[] = [
+  {
+    id: 'cadet',
+    label: 'Cadet',
+    canViewRoster: true,
+    canViewChain: true,
+    isSystem: true,
+  },
+  {
+    id: 'senior',
+    label: 'Senior Member',
+    canViewRoster: true,
+    canViewChain: true,
+    isSystem: true,
+  },
+  {
+    id: 'other',
+    label: 'Other',
+    canViewRoster: false,
+    canViewChain: false,
+    isSystem: true,
+  },
+];
+
+/**
+ * Infers the default CAP account type ('cadet' | 'senior' | 'other') on sign-up / join:
+ * - Cadet: email domain contains 'cadet' (e.g. @cawgcadets.org) OR name/rank has a C/<rank> / Cadet rank.
+ * - Senior: no 'C/' in name/rank, and name or rank includes a recognized CAP senior rank.
+ * - Other: otherwise.
+ */
+export function inferCapAccountType(
+  email?: string | null,
+  rawName?: string | null,
+  explicitRank?: string | null
+): 'cadet' | 'senior' | 'other' {
+  const normalizedEmail = (email || '').trim().toLowerCase();
+  const domain = normalizedEmail.includes('@')
+    ? normalizedEmail.split('@')[1] || ''
+    : '';
+  const name = (rawName || '').trim();
+  const rank = (explicitRank || '').trim();
+  const combined = `${rank} ${name}`.trim();
+
+  const hasCadetSlash =
+    /(?:^|\s|,)c\/\s*(?:cadet|ab|amn|a1c|sra|ssgt|tsgt|msgt|smsgt|cmsgt|2d\s*lt|2nd\s*lt|1st\s*lt|capt|maj|lt\s*col|col)(?:\s|$|,)/i.test(
+      combined
+    ) || /(?:^|\s|,)c\/[a-z0-9]+/i.test(combined);
+
+  const hasCadetWordRank = /^cadet$/i.test(rank) || /^cadet\s+/i.test(name);
+  const isCadetEmail = domain.includes('cadet');
+
+  if (hasCadetSlash || hasCadetWordRank || isCadetEmail) {
+    return 'cadet';
+  }
+
+  const seniorTokenPattern =
+    /(?:^|\s|,)(?:2d\s*lt|2nd\s*lt|second\s*lieutenant|1st\s*lt|first\s*lieutenant|capt|captain|maj\s*gen|major\s*general|brig\s*gen|brigadier\s*general|lt\s*col|lieutenant\s*colonel|maj|major|col|colonel|cmsgt|chief\s*master\s*sergeant|smsgt|senior\s*master\s*sergeant|msgt|master\s*sergeant|tsgt|technical\s*sergeant|ssgt|staff\s*sergeant|sfo|senior\s*flight\s*officer|tfo|technical\s*flight\s*officer|fo|flight\s*officer|sm|senior\s*member)(?:\s|$|,)/i;
+
+  if (!/\bc\//i.test(combined) && seniorTokenPattern.test(combined)) {
+    return 'senior';
+  }
+
+  return 'other';
+}
+
+export function normalizeSquadronMemberTypes(
+  rawTypes?: MemberTypeConfig[] | null
+): MemberTypeConfig[] {
+  const input = Array.isArray(rawTypes) ? rawTypes : [];
+  if (input.length === 0) {
+    return DEFAULT_MEMBER_TYPES.map((t) => ({ ...t }));
+  }
+
+  const seen = new Set<string>();
+  const normalized: MemberTypeConfig[] = [];
+
+  for (const item of input) {
+    if (!item || typeof item.id !== 'string' || !item.id.trim()) continue;
+    const id = item.id.trim();
+    if (seen.has(id)) continue;
+    seen.add(id);
+
+    const builtin = DEFAULT_MEMBER_TYPES.find((d) => d.id === id);
+    normalized.push({
+      id,
+      label:
+        typeof item.label === 'string' && item.label.trim()
+          ? item.label.trim()
+          : builtin?.label || id,
+      canViewRoster:
+        typeof item.canViewRoster === 'boolean'
+          ? item.canViewRoster
+          : Boolean(builtin?.canViewRoster),
+      canViewChain:
+        typeof item.canViewChain === 'boolean'
+          ? item.canViewChain
+          : Boolean(builtin?.canViewChain),
+      isSystem: Boolean(builtin?.isSystem || item.isSystem),
+    });
+  }
+
+  for (const builtin of DEFAULT_MEMBER_TYPES) {
+    if (!seen.has(builtin.id)) {
+      normalized.push({ ...builtin });
+    }
+  }
+
+  return normalized;
+}
+
+export function getMemberTypePermissions(
+  squadron: Squadron | null | undefined,
+  member: SquadronMember | null | undefined,
+  isAdmin: boolean,
+  isDevUser = false
+): {
+  memberType: MemberTypeConfig;
+  canViewRoster: boolean;
+  canViewChain: boolean;
+} {
+  const types = normalizeSquadronMemberTypes(squadron?.member_types);
+  const typeId = member?.account_type || 'other';
+  const matched =
+    types.find((t) => t.id === typeId) ||
+    types.find((t) => t.id === 'other') ||
+    DEFAULT_MEMBER_TYPES[2];
+
+  if (isAdmin || isDevUser) {
+    return {
+      memberType: matched,
+      canViewRoster: true,
+      canViewChain: true,
+    };
+  }
+
+  return {
+    memberType: matched,
+    canViewRoster: Boolean(matched.canViewRoster),
+    canViewChain: Boolean(matched.canViewChain),
+  };
+}
+
+function extractBaseNameAndRank(raw: string): {
+  baseName: string;
+  detectedRank: string | null;
+} {
   let name = (raw || '').trim().replace(/\s+/g, ' ');
   let detectedRank: string | null = null;
+
+  // Handle Google Workspace CAP format: "Last, First C/2dLt" or "Last, First Maj"
+  const trailingCadetMatch = name.match(
+    /^([^,]+),\s*(.+?)\s+(c\/\s*(?:cadet|ab|amn|a1c|sra|ssgt|tsgt|msgt|smsgt|cmsgt|2d\s*lt|2nd\s*lt|1st\s*lt|capt|maj|lt\s*col|col))$/i
+  );
+  if (trailingCadetMatch) {
+    const [, lastPart, firstPart, rawCadetRank] = trailingCadetMatch;
+    const key = rawCadetRank.replace(/\s+/g, '').toLowerCase();
+    detectedRank =
+      CADET_RANK_MAP[key] ||
+      `C/${rawCadetRank.replace(/^c\/\s*/i, '').replace(/\s+/g, '')}`;
+    name = `${firstPart.trim()} ${lastPart.trim()}`.replace(/\s+/g, ' ').trim();
+    return { baseName: name, detectedRank };
+  }
+
+  const trailingSeniorMatch = name.match(
+    /^([^,]+),\s*(.+?)\s+(2d\s*lt|2nd\s*lt|1st\s*lt|capt|lt\s*col|brig\s*gen|maj\s*gen|maj|col|cmsgt|smsgt|msgt|tsgt|ssgt|sfo|tfo|fo|sm)$/i
+  );
+  if (trailingSeniorMatch) {
+    const [, lastPart, firstPart, rawSeniorRank] = trailingSeniorMatch;
+    const found = SENIOR_RANKS.find((r) => r.regex.test(rawSeniorRank));
+    detectedRank = found ? found.canonical : rawSeniorRank;
+    name = `${firstPart.trim()} ${lastPart.trim()}`.replace(/\s+/g, ' ').trim();
+    return { baseName: name, detectedRank };
+  }
 
   const reversedSeniorMatch = name.match(
     /^(Lt|Col|Gen)\s+(.+?)\s+(2d|2nd|1st|Lt|Brig|Maj)\s+([A-Za-z'-]+)$/i
@@ -105,13 +277,19 @@ function normalizeExplicitRank(rank: string): string {
   const cleaned = rank.trim().replace(/\s+/g, ' ');
   const key = cleaned.replace(/\s+/g, '').toLowerCase();
   if (key === 'cadet' || key.startsWith('c/')) {
-    return CADET_RANK_MAP[key] || `C/${cleaned.replace(/^c\/\s*/i, '').replace(/\s+/g, '')}`;
+    return (
+      CADET_RANK_MAP[key] ||
+      `C/${cleaned.replace(/^c\/\s*/i, '').replace(/\s+/g, '')}`
+    );
   }
   const found = SENIOR_RANKS.find((r) => r.regex.test(cleaned));
   return found ? found.canonical : cleaned;
 }
 
-export function formatCapMemberName(rawName?: string | null, explicitRank?: string | null): string {
+export function formatCapMemberName(
+  rawName?: string | null,
+  explicitRank?: string | null
+): string {
   const trimmed = (rawName || '').trim().replace(/\s+/g, ' ');
   if (!trimmed) return 'Cadet / Member';
 

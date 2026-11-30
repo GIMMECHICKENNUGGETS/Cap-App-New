@@ -2,6 +2,14 @@ export type MemberRole = 'admin' | 'member';
 
 export type RsvpStatus = 'yes' | 'maybe' | 'no' | 'na';
 
+export interface MemberTypeConfig {
+  id: string;
+  label: string;
+  canViewRoster: boolean;
+  canViewChain: boolean;
+  isSystem?: boolean;
+}
+
 export interface ChainNode {
   id: string;
   roleTitle: string;
@@ -25,12 +33,14 @@ export interface Squadron {
   invite_code?: string | null;
   chain_of_command?: ChainNode[] | null;
   chain_connections?: unknown[] | null;
+  member_types?: MemberTypeConfig[] | null;
 }
 
 export interface SquadronMember {
   id: string;
   user_id: string;
   role: MemberRole;
+  account_type: string;
   full_name: string;
   email: string;
   can_create_events: boolean;

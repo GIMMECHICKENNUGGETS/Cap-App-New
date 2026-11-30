@@ -148,9 +148,8 @@ export default function EventsTab({
     (ev: CalendarEvent) =>
       isDevUser ||
       (Boolean(currentUserId) &&
-        (ev.created_by === currentUserId ||
-          (Array.isArray(ev.invited_user_ids) &&
-            ev.invited_user_ids.includes(currentUserId)))),
+        Array.isArray(ev.invited_user_ids) &&
+        ev.invited_user_ids.includes(currentUserId)),
     [currentUserId, isDevUser]
   );
 
@@ -164,9 +163,7 @@ export default function EventsTab({
         .eq('squadron_id', squadronId);
 
       if (!isDevUser) {
-        query = query.or(
-          `created_by.eq.${currentUserId},invited_user_ids.cs.{${currentUserId}}`
-        );
+        query = query.contains('invited_user_ids', [currentUserId]);
       }
 
       const { data, error } = await query.order('event_date', { ascending: true });
@@ -755,7 +752,9 @@ export default function EventsTab({
     const invitedIds = Array.isArray(activeEvent.invited_user_ids)
       ? activeEvent.invited_user_ids
       : [];
+    const isInvitedParticipant = isDevUser || invitedIds.includes(currentUserId);
     const canRequestAttendance =
+      isInvitedParticipant ||
       activeEvent.created_by === currentUserId ||
       isAdmin ||
       Boolean(currentMember?.can_create_events);
@@ -952,7 +951,7 @@ export default function EventsTab({
           <Text style={styles.subtitle}>
             {isDevUser
               ? 'All scheduled events in this squadron (Dev Access).'
-              : 'Events you created or were invited to attend.'}
+              : 'Only events you are added to appear on your schedule.'}
           </Text>
         </View>
         {canCreateEvents && (

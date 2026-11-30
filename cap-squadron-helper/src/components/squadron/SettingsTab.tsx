@@ -11,7 +11,11 @@ import {
   View,
 } from 'react-native';
 import { AnimatedButton } from '@/components/AnimatedButton';
-import { formatCapMemberName } from '@/lib/capFormat';
+import {
+  formatCapMemberName,
+  inferCapAccountType,
+  normalizeSquadronMemberTypes,
+} from '@/lib/capFormat';
 import {
   copyJoinCode,
   dispatchDevNotification,
@@ -22,7 +26,7 @@ import {
 } from '@/lib/notifications';
 import { supabase } from '@/lib/supabase';
 import { THEME } from '@/lib/theme';
-import { Squadron, SquadronMember } from '@/types/squadron';
+import { MemberTypeConfig, Squadron, SquadronMember } from '@/types/squadron';
 
 interface SettingsTabProps {
   squadron: Squadron;
@@ -57,6 +61,14 @@ export default function SettingsTab({
   const [savingSquadron, setSavingSquadron] = useState(false);
   const [regeneratingCode, setRegeneratingCode] = useState(false);
 
+  const [memberTypesDraft, setMemberTypesDraft] = useState<MemberTypeConfig[]>(() =>
+    normalizeSquadronMemberTypes(squadron.member_types)
+  );
+  const [newTypeName, setNewTypeName] = useState('');
+  const [newTypeCanViewRoster, setNewTypeCanViewRoster] = useState(false);
+  const [newTypeCanViewChain, setNewTypeCanViewChain] = useState(false);
+  const [savingMemberTypes, setSavingMemberTypes] = useState(false);
+
   const [displayName, setDisplayName] = useState(currentMember?.full_name || '');
   const [savingName, setSavingName] = useState(false);
 
@@ -69,6 +81,7 @@ export default function SettingsTab({
     setName(squadron.name || '');
     setWing(squadron.wing || '');
     setCharterNumber(squadron.charter_number || '');
+    setMemberTypesDraft(normalizeSquadronMemberTypes(squadron.member_types));
   }, [squadron]);
 
   useEffect(() => {
@@ -82,6 +95,118 @@ export default function SettingsTab({
       setInAppNotifs(enabled);
     });
   }, []);
+
+  const persistMemberTypes = async (
+    nextTypes: MemberTypeConfig[],
+    removedTypeId?: string
+  ) => {
+    if (!isAdmin) return;
+    try {
+      setSavingMemberTypes(true);
+      const cleaned = nextTypes.map((t) => ({
+        id: t.id,
+        label: t.label.trim() || t.id,
+        canViewRoster: Boolean(t.canViewRoster),
+        canViewChain: Boolean(t.canViewChain),
+        isSystem: Boolean(t.isSystem),
+      }));
+
+      const { data, error } = await supabase
+        .from('squadrons')
+        .update({ member_types: cleaned })
+        .eq('id', squadron.id)
+        .select()
+        .single();
+      if (error) throw error;
+
+      if (removedTypeId) {
+        await supabase
+          .from('squadron_members')
+          .update({ account_type: 'other' })
+          .eq('squadron_id', squadron.id)
+          .eq('account_type', removedTypeId);
+
+        setMembers((prev) =>
+          prev.map((m) =>
+            m.account_type === removedTypeId ? { ...m, account_type: 'other' } : m
+          )
+        );
+      }
+
+      setMemberTypesDraft(cleaned);
+      setSquadron({ ...data, member_types: cleaned });
+      showAppAlert('Saved', 'Member account types & permissions updated.', 'success');
+    } catch (err: any) {
+      showAppAlert(
+        'Error',
+        err?.message || 'Failed to update member account types.',
+        'error'
+      );
+    } finally {
+      setSavingMemberTypes(false);
+    }
+  };
+
+  const handleAddMemberType = async () => {
+    const label = newTypeName.trim();
+    if (!label) {
+      showAppAlert('Missing Name', 'Enter a name for the new account type.', 'error');
+      return;
+    }
+
+    const baseSlug = label
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    const slug = baseSlug || `type_${Date.now().toString(36)}`;
+    if (
+      memberTypesDraft.some(
+        (t) => t.id === slug || t.label.toLowerCase() === label.toLowerCase()
+      )
+    ) {
+      showAppAlert(
+        'Duplicate Type',
+        'An account type with this name already exists.',
+        'error'
+      );
+      return;
+    }
+
+    const createdType: MemberTypeConfig = {
+      id: slug,
+      label,
+      canViewRoster: newTypeCanViewRoster,
+      canViewChain: newTypeCanViewChain,
+      isSystem: false,
+    };
+
+    const nextTypes = [...memberTypesDraft, createdType];
+    setNewTypeName('');
+    setNewTypeCanViewRoster(false);
+    setNewTypeCanViewChain(false);
+    await persistMemberTypes(nextTypes);
+  };
+
+  const handleToggleTypePermission = (
+    typeId: string,
+    field: 'canViewRoster' | 'canViewChain'
+  ) => {
+    setMemberTypesDraft((prev) =>
+      prev.map((t) => (t.id === typeId ? { ...t, [field]: !t[field] } : t))
+    );
+  };
+
+  const handleUpdateTypeLabel = (typeId: string, label: string) => {
+    setMemberTypesDraft((prev) =>
+      prev.map((t) => (t.id === typeId ? { ...t, label } : t))
+    );
+  };
+
+  const handleRemoveMemberType = async (typeCfg: MemberTypeConfig) => {
+    if (typeCfg.isSystem) return;
+    const nextTypes = memberTypesDraft.filter((t) => t.id !== typeCfg.id);
+    await persistMemberTypes(nextTypes, typeCfg.id);
+  };
 
   const handleRegenerateCode = async () => {
     if (!isAdmin) return;
@@ -136,7 +261,10 @@ export default function SettingsTab({
         .select()
         .single();
       if (error) throw error;
-      setSquadron(data);
+      setSquadron({
+        ...data,
+        member_types: normalizeSquadronMemberTypes(data.member_types),
+      });
       showAppAlert('Saved', 'Squadron details updated.', 'success');
     } catch (err: any) {
       showAppAlert('Error', err?.message || 'Failed to save squadron details.', 'error');
@@ -151,22 +279,48 @@ export default function SettingsTab({
       return;
     }
     const formatted = formatCapMemberName(displayName.trim());
+    const inferred = inferCapAccountType(currentMember?.email, formatted);
     try {
       setSavingName(true);
       const { error: authErr } = await supabase.auth.updateUser({
         data: { full_name: formatted },
       });
       if (authErr) throw authErr;
-      await supabase.from('profiles').upsert({ id: currentUserId, full_name: formatted });
+
+      const shouldAutoPromoteType =
+        (!currentMember?.account_type || currentMember.account_type === 'other') &&
+        inferred !== 'other';
+
+      await supabase.from('profiles').upsert({
+        id: currentUserId,
+        full_name: formatted,
+        ...(shouldAutoPromoteType ? { account_type: inferred } : {}),
+      });
+
+      const memberPatch: { full_name: string; account_type?: string } = {
+        full_name: formatted,
+      };
+      if (shouldAutoPromoteType) {
+        memberPatch.account_type = inferred;
+      }
+
       await supabase
         .from('squadron_members')
-        .update({ full_name: formatted })
+        .update(memberPatch)
         .eq('squadron_id', squadron.id)
         .eq('user_id', currentUserId);
 
       setDisplayName(formatted);
       setMembers((prev) =>
-        prev.map((m) => (m.user_id === currentUserId ? { ...m, full_name: formatted } : m))
+        prev.map((m) =>
+          m.user_id === currentUserId
+            ? {
+                ...m,
+                full_name: formatted,
+                ...(shouldAutoPromoteType ? { account_type: inferred } : {}),
+              }
+            : m
+        )
       );
       showAppAlert('Saved', 'Your account display name has been updated.', 'success');
     } catch (err: any) {
@@ -257,6 +411,222 @@ export default function SettingsTab({
 
       {isAdmin && (
         <View style={styles.card}>
+          <Text style={styles.cardTitle}>Member Account Types &amp; Permissions</Text>
+          <Text style={styles.cardSubtitle}>
+            Manage the list of member types in this squadron and choose which types can
+            view the Roster (People) and Chain of Command. All member types always retain
+            event viewing (for events they are in) and attendance request permissions.
+          </Text>
+
+          <View style={styles.typesListWrap}>
+            {memberTypesDraft.map((typeItem) => (
+              <View key={typeItem.id} style={styles.typeConfigCard}>
+                <View style={styles.typeConfigHeader}>
+                  <View style={styles.typeNameEditWrap}>
+                    <TextInput
+                      style={styles.typeLabelInput}
+                      value={typeItem.label}
+                      onChangeText={(txt) => handleUpdateTypeLabel(typeItem.id, txt)}
+                      placeholder="Type Name"
+                      placeholderTextColor={THEME.textMuted}
+                    />
+                    {typeItem.isSystem && (
+                      <View style={styles.systemTypePill}>
+                        <Text style={styles.systemTypePillText}>
+                          DEFAULT ({typeItem.id.toUpperCase()})
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+
+                  {!typeItem.isSystem && (
+                    <AnimatedButton
+                      elevated
+                      shadowOffset={2}
+                      onPress={() => handleRemoveMemberType(typeItem)}
+                      disabled={savingMemberTypes}
+                      style={styles.removeTypeBtn}
+                    >
+                      <Text style={styles.removeTypeBtnText}>Remove Type</Text>
+                    </AnimatedButton>
+                  )}
+                </View>
+
+                <Text style={styles.basePermHint}>
+                  Included by default: View Invited Events &amp; Attendance Requests
+                </Text>
+
+                <View style={styles.permToggleRow}>
+                  <AnimatedButton
+                    elevated={typeItem.canViewRoster}
+                    shadowOffset={2}
+                    onPress={() =>
+                      handleToggleTypePermission(typeItem.id, 'canViewRoster')
+                    }
+                    style={[
+                      styles.permToggleBtn,
+                      typeItem.canViewRoster && styles.permToggleBtnActive,
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.permCheckSquare,
+                        typeItem.canViewRoster && styles.permCheckSquareActive,
+                      ]}
+                    >
+                      {typeItem.canViewRoster && (
+                        <Text style={styles.permCheckMark}>✓</Text>
+                      )}
+                    </View>
+                    <Text
+                      style={[
+                        styles.permToggleText,
+                        typeItem.canViewRoster && styles.permToggleTextActive,
+                      ]}
+                    >
+                      View Roster
+                    </Text>
+                  </AnimatedButton>
+
+                  <AnimatedButton
+                    elevated={typeItem.canViewChain}
+                    shadowOffset={2}
+                    onPress={() =>
+                      handleToggleTypePermission(typeItem.id, 'canViewChain')
+                    }
+                    style={[
+                      styles.permToggleBtn,
+                      typeItem.canViewChain && styles.permToggleBtnActive,
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.permCheckSquare,
+                        typeItem.canViewChain && styles.permCheckSquareActive,
+                      ]}
+                    >
+                      {typeItem.canViewChain && (
+                        <Text style={styles.permCheckMark}>✓</Text>
+                      )}
+                    </View>
+                    <Text
+                      style={[
+                        styles.permToggleText,
+                        typeItem.canViewChain && styles.permToggleTextActive,
+                      ]}
+                    >
+                      View Chain of Command
+                    </Text>
+                  </AnimatedButton>
+                </View>
+              </View>
+            ))}
+          </View>
+
+          <View style={styles.rightActionRow}>
+            <AnimatedButton
+              elevated
+              shadowOffset={3}
+              onPress={() => persistMemberTypes(memberTypesDraft)}
+              disabled={savingMemberTypes}
+              style={styles.primaryBtn}
+            >
+              {savingMemberTypes ? (
+                <ActivityIndicator size="small" color={THEME.textOnDark} />
+              ) : (
+                <Text style={styles.primaryBtnText}>Save Type Permissions</Text>
+              )}
+            </AnimatedButton>
+          </View>
+
+          <View style={styles.addTypeDivider} />
+
+          <Text style={styles.addTypeHeading}>Add Custom Account Type</Text>
+          <Text style={styles.addTypeSub}>
+            Create additional squadron roles (e.g., Parent / Sponsor, Guest Instructor,
+            AEM) with custom view permissions.
+          </Text>
+          <View style={styles.inputGroup}>
+            <Text style={styles.inputLabel}>New Type Name</Text>
+            <TextInput
+              style={styles.textInput}
+              value={newTypeName}
+              onChangeText={setNewTypeName}
+              placeholder="e.g., Parent / Sponsor"
+              placeholderTextColor={THEME.textMuted}
+            />
+          </View>
+          <View style={[styles.permToggleRow, { marginBottom: 12 }]}>
+            <AnimatedButton
+              elevated={newTypeCanViewRoster}
+              shadowOffset={2}
+              onPress={() => setNewTypeCanViewRoster((v) => !v)}
+              style={[
+                styles.permToggleBtn,
+                newTypeCanViewRoster && styles.permToggleBtnActive,
+              ]}
+            >
+              <View
+                style={[
+                  styles.permCheckSquare,
+                  newTypeCanViewRoster && styles.permCheckSquareActive,
+                ]}
+              >
+                {newTypeCanViewRoster && <Text style={styles.permCheckMark}>✓</Text>}
+              </View>
+              <Text
+                style={[
+                  styles.permToggleText,
+                  newTypeCanViewRoster && styles.permToggleTextActive,
+                ]}
+              >
+                View Roster
+              </Text>
+            </AnimatedButton>
+
+            <AnimatedButton
+              elevated={newTypeCanViewChain}
+              shadowOffset={2}
+              onPress={() => setNewTypeCanViewChain((v) => !v)}
+              style={[
+                styles.permToggleBtn,
+                newTypeCanViewChain && styles.permToggleBtnActive,
+              ]}
+            >
+              <View
+                style={[
+                  styles.permCheckSquare,
+                  newTypeCanViewChain && styles.permCheckSquareActive,
+                ]}
+              >
+                {newTypeCanViewChain && <Text style={styles.permCheckMark}>✓</Text>}
+              </View>
+              <Text
+                style={[
+                  styles.permToggleText,
+                  newTypeCanViewChain && styles.permToggleTextActive,
+                ]}
+              >
+                View Chain of Command
+              </Text>
+            </AnimatedButton>
+          </View>
+          <View style={styles.rightActionRow}>
+            <AnimatedButton
+              elevated
+              shadowOffset={3}
+              onPress={handleAddMemberType}
+              disabled={savingMemberTypes}
+              style={styles.secondaryBtn}
+            >
+              <Text style={styles.secondaryBtnText}>+ Add Account Type</Text>
+            </AnimatedButton>
+          </View>
+        </View>
+      )}
+
+      {isAdmin && (
+        <View style={styles.card}>
           <Text style={styles.cardTitle}>Squadron Profile</Text>
           <Text style={styles.cardSubtitle}>
             Update unit name, wing, and charter designation.
@@ -312,7 +682,7 @@ export default function SettingsTab({
       )}
 
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>My Display Name & Rank</Text>
+        <Text style={styles.cardTitle}>My Display Name &amp; Rank</Text>
         <Text style={styles.cardSubtitle}>
           Cadets format as &quot;C/2dLt First Last&quot;; senior members format as &quot;2d
           Lt First Last&quot;.
@@ -391,7 +761,7 @@ export default function SettingsTab({
       </View>
 
       <View style={[styles.card, styles.dangerCard]}>
-        <Text style={styles.dangerTitle}>Unit Membership & Danger Zone</Text>
+        <Text style={styles.dangerTitle}>Unit Membership &amp; Danger Zone</Text>
         <Text style={styles.cardSubtitle}>
           Leave this squadron or permanently delete it if you are an admin.
         </Text>
@@ -539,6 +909,139 @@ const styles = StyleSheet.create({
       android: 'monospace',
       default: 'monospace',
     }),
+  },
+  typesListWrap: {
+    gap: 12,
+    marginBottom: 14,
+  },
+  typeConfigCard: {
+    backgroundColor: THEME.surfaceMuted,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    borderRadius: 5,
+    padding: 12,
+  },
+  typeConfigHeader: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginBottom: 6,
+  },
+  typeNameEditWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+    minWidth: 180,
+  },
+  typeLabelInput: {
+    backgroundColor: THEME.surface,
+    borderWidth: 1.5,
+    borderColor: THEME.border,
+    borderRadius: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    fontSize: 14,
+    fontWeight: '800',
+    color: THEME.ink,
+    minWidth: 150,
+  },
+  systemTypePill: {
+    backgroundColor: THEME.ochreLight,
+    borderWidth: 1.5,
+    borderColor: THEME.border,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 3,
+  },
+  systemTypePillText: {
+    fontSize: 10,
+    fontWeight: '900',
+    color: THEME.ink,
+    letterSpacing: 0.4,
+  },
+  removeTypeBtn: {
+    backgroundColor: THEME.terracottaLight,
+    borderWidth: 1.5,
+    borderColor: THEME.border,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 4,
+  },
+  removeTypeBtnText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: THEME.terracottaDark,
+  },
+  basePermHint: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: THEME.textSecondary,
+    marginBottom: 10,
+  },
+  permToggleRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  permToggleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: THEME.surface,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    borderRadius: 4,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+  },
+  permToggleBtnActive: {
+    backgroundColor: THEME.olive,
+  },
+  permCheckSquare: {
+    width: 17,
+    height: 17,
+    borderRadius: 3,
+    borderWidth: 1.5,
+    borderColor: THEME.border,
+    backgroundColor: THEME.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  permCheckSquareActive: {
+    backgroundColor: THEME.ochreLight,
+  },
+  permCheckMark: {
+    fontSize: 11,
+    fontWeight: '900',
+    color: THEME.ink,
+  },
+  permToggleText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: THEME.ink,
+  },
+  permToggleTextActive: {
+    color: THEME.textOnDark,
+  },
+  addTypeDivider: {
+    height: 2,
+    backgroundColor: THEME.surfaceMuted,
+    marginVertical: 16,
+  },
+  addTypeHeading: {
+    fontSize: 15,
+    fontWeight: '900',
+    color: THEME.ink,
+    marginBottom: 3,
+  },
+  addTypeSub: {
+    fontSize: 12,
+    color: THEME.textSecondary,
+    marginBottom: 12,
   },
   inputGroup: { marginBottom: 12 },
   twoColRow: { flexDirection: 'row', gap: 10 },
