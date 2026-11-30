@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AnimatedButton } from '@/components/AnimatedButton';
+import { CapEmblemLogo } from '@/components/CapEmblemLogo';
 import {
   DEFAULT_MEMBER_TYPES,
   formatCapMemberName,
@@ -595,11 +596,9 @@ export default function HomeScreen() {
           <View style={styles.authLayout}>
             <View style={styles.authCard}>
               <View style={styles.authHeaderBand}>
-                <View style={styles.logoStamp}>
-                  <Text style={styles.logoStampText}>CAP</Text>
-                </View>
+                <CapEmblemLogo size={54} />
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.authOverline}>CIVIL AIR PATROL • UNIT LOGBOOK</Text>
+                  <Text style={styles.authOverline}>CIVIL AIR PATROL • UNIT COMMAND</Text>
                   <Text style={styles.authTitle}>Squadron Helper</Text>
                 </View>
               </View>
@@ -690,12 +689,10 @@ export default function HomeScreen() {
       <View style={styles.appBar}>
         <View style={styles.appBarInner}>
           <View style={styles.appBarLeft}>
-            <View style={styles.miniBrandBlock}>
-              <Text style={styles.miniBrandText}>CAP</Text>
-            </View>
+            <CapEmblemLogo size={40} />
             <View>
               <Text style={styles.appBarTitle}>Squadron Helper</Text>
-              <Text style={styles.appBarTagline}>Unit Operations &amp; Roster</Text>
+              <Text style={styles.appBarTagline}>Civil Air Patrol • Unit Operations</Text>
             </View>
           </View>
 
@@ -1003,22 +1000,22 @@ const styles = StyleSheet.create({
   authCard: {
     width: '100%',
     backgroundColor: THEME.surface,
-    borderRadius: 16,
-    borderWidth: 1.5,
+    borderRadius: 6,
+    borderWidth: 2,
     borderColor: THEME.border,
     overflow: 'hidden',
     shadowColor: THEME.shadow,
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 1,
-    shadowRadius: 18,
+    shadowOffset: { width: 5, height: 5 },
+    shadowOpacity: 0.95,
+    shadowRadius: 0,
     elevation: 5,
   },
   authHeaderBand: {
-    backgroundColor: THEME.olive,
-    borderBottomWidth: 1.5,
-    borderBottomColor: THEME.oliveDark,
+    backgroundColor: '#122B52',
+    borderBottomWidth: 2,
+    borderBottomColor: THEME.border,
     paddingHorizontal: 24,
-    paddingVertical: 22,
+    paddingVertical: 20,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
@@ -1026,23 +1023,23 @@ const styles = StyleSheet.create({
   logoStamp: {
     width: 52,
     height: 52,
-    borderRadius: 12,
+    borderRadius: 5,
     backgroundColor: THEME.ochre,
-    borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.45)',
+    borderWidth: 2,
+    borderColor: '#08111F',
     alignItems: 'center',
     justifyContent: 'center',
   },
   logoStampText: {
-    color: THEME.ink,
+    color: '#08111F',
     fontSize: 17,
     fontWeight: '900',
     letterSpacing: 1,
   },
   authOverline: {
-    color: THEME.ochreLight,
+    color: THEME.ochre,
     fontSize: 11,
-    fontWeight: '800',
+    fontWeight: '900',
     letterSpacing: 1.1,
     marginBottom: 2,
   },
@@ -1063,10 +1060,10 @@ const styles = StyleSheet.create({
     marginBottom: 18,
   },
   featureCheckList: {
-    backgroundColor: THEME.surfaceMuted,
+    backgroundColor: THEME.bgSubtle,
     borderWidth: 1.5,
     borderColor: THEME.border,
-    borderRadius: 12,
+    borderRadius: 5,
     padding: 15,
     gap: 10,
     marginBottom: 22,
@@ -1079,7 +1076,7 @@ const styles = StyleSheet.create({
   featureDot: {
     width: 10,
     height: 10,
-    borderRadius: 5,
+    borderRadius: 3,
   },
   featureCheckText: {
     flex: 1,
@@ -1091,8 +1088,8 @@ const styles = StyleSheet.create({
     width: '100%',
     backgroundColor: THEME.terracottaLight,
     borderWidth: 1.5,
-    borderColor: THEME.terracottaDark,
-    borderRadius: 10,
+    borderColor: THEME.terracotta,
+    borderRadius: 5,
     padding: 12,
     marginBottom: 16,
   },
@@ -1104,9 +1101,9 @@ const styles = StyleSheet.create({
   googleSignInBtn: {
     width: '100%',
     backgroundColor: THEME.olive,
-    borderWidth: 1.5,
-    borderColor: THEME.oliveDark,
-    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    borderRadius: 5,
     paddingVertical: 14,
     paddingHorizontal: 18,
     alignItems: 'center',
@@ -1121,15 +1118,15 @@ const styles = StyleSheet.create({
   googleIconSquare: {
     width: 26,
     height: 26,
-    borderRadius: 7,
-    backgroundColor: THEME.surface,
+    borderRadius: 4,
+    backgroundColor: '#F8FAFC',
     alignItems: 'center',
     justifyContent: 'center',
   },
   googleGText: {
     fontSize: 15,
     fontWeight: '900',
-    color: THEME.oliveDark,
+    color: '#122B52',
   },
   googleBtnText: {
     fontSize: 16,
@@ -1140,13 +1137,13 @@ const styles = StyleSheet.create({
   nativeHiddenPinInput: {
     marginTop: 16,
     borderWidth: 1.5,
-    borderColor: THEME.borderMuted,
-    borderRadius: 10,
+    borderColor: THEME.border,
+    borderRadius: 5,
     paddingHorizontal: 12,
     paddingVertical: 8,
     fontSize: 13,
     color: THEME.ink,
-    backgroundColor: THEME.surfaceMuted,
+    backgroundColor: THEME.bgSubtle,
   },
   inputGroup: { marginBottom: 14 },
   inputLabel: {
@@ -1160,13 +1157,13 @@ const styles = StyleSheet.create({
   input: {
     borderWidth: 1.5,
     borderColor: THEME.border,
-    borderRadius: 10,
+    borderRadius: 5,
     paddingHorizontal: 14,
     paddingVertical: 11,
     fontSize: 15,
     fontWeight: '600',
     color: THEME.ink,
-    backgroundColor: THEME.surface,
+    backgroundColor: THEME.bgSubtle,
   },
   codeInput: {
     letterSpacing: 3,
@@ -1180,7 +1177,7 @@ const styles = StyleSheet.create({
   },
   appBar: {
     backgroundColor: THEME.surface,
-    borderBottomWidth: 1.5,
+    borderBottomWidth: 2,
     borderBottomColor: THEME.border,
   },
   appBarInner: {
@@ -1204,7 +1201,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.olive,
     paddingHorizontal: 11,
     paddingVertical: 7,
-    borderRadius: 10,
+    borderRadius: 4,
   },
   miniBrandText: {
     color: THEME.textOnDark,
@@ -1220,8 +1217,8 @@ const styles = StyleSheet.create({
   },
   appBarTagline: {
     fontSize: 12,
-    fontWeight: '600',
-    color: THEME.textMuted,
+    fontWeight: '700',
+    color: THEME.ochreDark,
   },
   appBarRight: {
     flexDirection: 'row',
@@ -1230,12 +1227,12 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   secondaryBlockBtn: {
-    borderWidth: 1.5,
+    borderWidth: 2,
     borderColor: THEME.border,
     backgroundColor: THEME.surfaceMuted,
     paddingHorizontal: 14,
     paddingVertical: 9,
-    borderRadius: 10,
+    borderRadius: 5,
   },
   secondaryBlockBtnText: {
     fontSize: 13,
@@ -1244,11 +1241,11 @@ const styles = StyleSheet.create({
   },
   primaryBlockBtn: {
     backgroundColor: THEME.olive,
-    borderWidth: 1.5,
-    borderColor: THEME.oliveDark,
+    borderWidth: 2,
+    borderColor: THEME.border,
     paddingHorizontal: 16,
     paddingVertical: 9,
-    borderRadius: 10,
+    borderRadius: 5,
   },
   primaryBlockBtnText: {
     fontSize: 13,
@@ -1257,11 +1254,11 @@ const styles = StyleSheet.create({
   },
   signOutBtn: {
     backgroundColor: THEME.terracottaLight,
-    borderWidth: 1.5,
-    borderColor: THEME.border,
+    borderWidth: 2,
+    borderColor: THEME.terracotta,
     paddingHorizontal: 12,
     paddingVertical: 9,
-    borderRadius: 10,
+    borderRadius: 5,
   },
   signOutText: {
     fontSize: 13,
@@ -1279,9 +1276,9 @@ const styles = StyleSheet.create({
   },
   statusStrip: {
     backgroundColor: THEME.surface,
-    borderWidth: 1.5,
+    borderWidth: 2,
     borderColor: THEME.border,
-    borderRadius: 12,
+    borderRadius: 6,
     paddingHorizontal: 16,
     paddingVertical: 12,
     marginBottom: 20,
@@ -1314,7 +1311,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.ochre,
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 8,
+    borderRadius: 4,
   },
   devModeBadgeText: {
     fontSize: 11,
@@ -1346,15 +1343,15 @@ const styles = StyleSheet.create({
   },
   emptyClassCard: {
     backgroundColor: THEME.surface,
-    borderRadius: 16,
-    borderWidth: 1.5,
+    borderRadius: 6,
+    borderWidth: 2,
     borderColor: THEME.border,
     padding: 36,
     alignItems: 'center',
     shadowColor: THEME.shadow,
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 1,
-    shadowRadius: 14,
+    shadowOffset: { width: 4, height: 4 },
+    shadowOpacity: 0.95,
+    shadowRadius: 0,
   },
   emptyClassTitle: {
     fontSize: 20,
@@ -1385,8 +1382,8 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 356,
     backgroundColor: THEME.surface,
-    borderRadius: 14,
-    borderWidth: 1.5,
+    borderRadius: 6,
+    borderWidth: 2,
     borderColor: THEME.border,
     overflow: 'hidden',
   },
@@ -1394,13 +1391,13 @@ const styles = StyleSheet.create({
     padding: 18,
     minHeight: 104,
     justifyContent: 'space-between',
-    borderBottomWidth: 1.5,
-    borderBottomColor: 'rgba(19, 38, 64, 0.12)',
+    borderBottomWidth: 2,
+    borderBottomColor: THEME.border,
   },
   classCardSub: {
-    color: THEME.ochreLight,
+    color: THEME.ochreDark,
     fontSize: 11,
-    fontWeight: '800',
+    fontWeight: '900',
     textTransform: 'uppercase',
     letterSpacing: 0.9,
     marginBottom: 6,
@@ -1442,7 +1439,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.ochre,
     paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: 9,
+    borderRadius: 4,
   },
   copyChipText: {
     fontSize: 12,
@@ -1452,7 +1449,7 @@ const styles = StyleSheet.create({
   classCardFooter: {
     borderTopWidth: 1.5,
     borderTopColor: THEME.borderMuted,
-    backgroundColor: THEME.surfaceMuted,
+    backgroundColor: THEME.bgSubtle,
     paddingHorizontal: 16,
     paddingVertical: 11,
     alignItems: 'flex-end',
@@ -1460,11 +1457,11 @@ const styles = StyleSheet.create({
   openUnitText: {
     fontSize: 13,
     fontWeight: '800',
-    color: THEME.olive,
+    color: THEME.oliveDark,
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(19, 38, 64, 0.52)',
+    backgroundColor: 'rgba(3, 8, 17, 0.78)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 18,
@@ -1473,14 +1470,14 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 440,
     backgroundColor: THEME.surface,
-    borderRadius: 16,
-    borderWidth: 1.5,
+    borderRadius: 6,
+    borderWidth: 2,
     borderColor: THEME.border,
     padding: 24,
     shadowColor: THEME.shadow,
-    shadowOffset: { width: 0, height: 10 },
+    shadowOffset: { width: 5, height: 5 },
     shadowOpacity: 1,
-    shadowRadius: 20,
+    shadowRadius: 0,
   },
   modalTitle: {
     fontSize: 20,
@@ -1509,7 +1506,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.border,
     paddingVertical: 8,
     paddingHorizontal: 11,
-    borderRadius: 9,
+    borderRadius: 4,
   },
   builderLinkText: {
     fontSize: 12,
@@ -1518,11 +1515,11 @@ const styles = StyleSheet.create({
   },
   cancelBtn: {
     backgroundColor: THEME.surfaceMuted,
-    borderWidth: 1.5,
+    borderWidth: 2,
     borderColor: THEME.border,
     paddingHorizontal: 14,
     paddingVertical: 9,
-    borderRadius: 10,
+    borderRadius: 5,
   },
   cancelBtnText: {
     fontSize: 13,

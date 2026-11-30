@@ -18,24 +18,24 @@ export interface MemberTypeConfig {
 }
 
 export interface MonthlyUniformEntry {
-  week: number; // 1..5
-  label?: string; // e.g., "Week 1"
-  date?: string; // optional YYYY-MM-DD
+  week: number; // 1..5 (1st, 2nd, 3rd, 4th, 5th meeting of every month)
+  label?: string; // e.g., "1st Meeting"
   cadetUniform: string;
-  seniorUniform: string;
   focusTopic?: string;
 }
 
 export interface MeetingBriefing {
-  meetingDate?: string;
+  meetingDayOfWeek?: number; // 0 = Sunday .. 6 = Saturday (weekly recurring day)
   meetingTime?: string;
   location?: string;
   cadetUniform?: string;
-  seniorUniform?: string;
   focusTopic?: string;
   safetyNote?: string;
-  uniformMonth?: string; // e.g., "November 2026"
+  autoApplySchedule?: boolean; // when true, weekly uniform auto-computes from the nth weekday of any month
   monthlyUniformSchedule?: MonthlyUniformEntry[];
+  // Legacy optional fields preserved for backward compatibility
+  meetingDate?: string;
+  uniformMonth?: string;
 }
 
 export interface ChainNode {

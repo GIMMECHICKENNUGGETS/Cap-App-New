@@ -20,10 +20,11 @@ import { isCadetOfficerNameOrRank } from '@/lib/capFormat';
 import { showAppAlert } from '@/lib/notifications';
 import { supabase } from '@/lib/supabase';
 import { THEME } from '@/lib/theme';
-import { CalendarEvent, EventResponse, SquadronMember } from '@/types/squadron';
+import { CalendarEvent, EventResponse, Squadron, SquadronMember } from '@/types/squadron';
 
 interface EventsTabProps {
   squadronId: string;
+  squadron?: Squadron;
   members?: SquadronMember[];
   currentUserId: string;
   isAdmin: boolean;
@@ -98,6 +99,7 @@ const TIME_PRESETS = [
 
 export default function EventsTab({
   squadronId,
+  squadron,
   members = [],
   currentUserId,
   isAdmin,
@@ -1085,6 +1087,52 @@ export default function EventsTab({
     [events, todayYmd]
   );
 
+  const weeklyMeetingDay = useMemo(() => {
+    const raw = squadron?.next_meeting_briefing?.meetingDayOfWeek;
+    if (typeof raw === 'number' && raw >= 0 && raw <= 6) return raw;
+    const legacyDate = squadron?.next_meeting_briefing?.meetingDate;
+    if (legacyDate) {
+      const parts = legacyDate.split('-');
+      if (parts.length === 3) {
+        const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+        if (!Number.isNaN(d.getTime())) return d.getDay();
+      }
+    }
+    return 2; // Default Tuesday
+  }, [squadron?.next_meeting_briefing]);
+
+  const weeklyMeetingTime = squadron?.next_meeting_briefing?.meetingTime || '18:30 – 20:30';
+  const weeklyMeetingLocation = squadron?.next_meeting_briefing?.location || '';
+
+  const getWeeklyCadetUniform = useCallback(
+    (ymd: string) => {
+      const parts = ymd.split('-');
+      const dayOfMonth = parts.length === 3 ? Number(parts[2]) : 1;
+      const weekNum = Math.min(5, Math.max(1, Math.ceil(dayOfMonth / 7)));
+      const briefing = squadron?.next_meeting_briefing;
+      const schedule = briefing?.monthlyUniformSchedule;
+      const autoApply = briefing?.autoApplySchedule !== false;
+      if (autoApply && Array.isArray(schedule)) {
+        const matched = schedule.find((e) => Number(e.week) === weekNum);
+        if (matched?.cadetUniform) return matched.cadetUniform;
+      }
+      return briefing?.cadetUniform || 'ABU (Airman Battle Uniform)';
+    },
+    [squadron?.next_meeting_briefing]
+  );
+
+  const isWeeklyMeetingDate = useCallback(
+    (ymd: string) => {
+      const parts = ymd.split('-');
+      if (parts.length !== 3) return false;
+      const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+      return !Number.isNaN(d.getTime()) && d.getDay() === weeklyMeetingDay;
+    },
+    [weeklyMeetingDay]
+  );
+
+  const selectedDateIsWeeklyMeeting = isWeeklyMeetingDate(selectedCalendarDate);
+
   const WEEKDAY_HEADERS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
   return (
@@ -1199,6 +1247,7 @@ export default function EventsTab({
                       return <View key={cell.key} style={styles.dayCellEmpty} />;
                     }
                     const dayEvents = eventsByDate.get(cell.ymd) || [];
+                    const isWeeklyMtg = isWeeklyMeetingDate(cell.ymd);
                     const isSelected = selectedCalendarDate === cell.ymd;
                     const isToday = todayYmd === cell.ymd;
 
@@ -1209,6 +1258,7 @@ export default function EventsTab({
                         style={[
                           styles.dayCell,
                           isNarrow && styles.dayCellNarrow,
+                          isWeeklyMtg && styles.dayCellWeeklyMtg,
                           isToday && styles.dayCellToday,
                           isSelected && styles.dayCellSelected,
                         ]}
@@ -1242,8 +1292,27 @@ export default function EventsTab({
                           )}
                         </View>
 
+                        {!isNarrow && isWeeklyMtg && (
+                          <View
+                            style={[
+                              styles.weeklyMtgChip,
+                              isSelected && styles.dayEventChipSelected,
+                            ]}
+                          >
+                            <Text
+                              numberOfLines={1}
+                              style={[
+                                styles.weeklyMtgChipText,
+                                isSelected && styles.dayEventChipTextSelected,
+                              ]}
+                            >
+                              Weekly Mtg
+                            </Text>
+                          </View>
+                        )}
+
                         {!isNarrow &&
-                          dayEvents.slice(0, 2).map((ev) => (
+                          dayEvents.slice(0, isWeeklyMtg ? 1 : 2).map((ev) => (
                             <View
                               key={ev.id}
                               style={[
@@ -1263,9 +1332,17 @@ export default function EventsTab({
                             </View>
                           ))}
 
-                        {isNarrow && dayEvents.length > 0 && (
+                        {isNarrow && (isWeeklyMtg || dayEvents.length > 0) && (
                           <View style={styles.mobileDotRow}>
-                            {dayEvents.slice(0, 3).map((ev) => (
+                            {isWeeklyMtg && (
+                              <View
+                                style={[
+                                  styles.mobileWeeklyDot,
+                                  isSelected && styles.mobileEventDotSelected,
+                                ]}
+                              />
+                            )}
+                            {dayEvents.slice(0, 2).map((ev) => (
                               <View
                                 key={ev.id}
                                 style={[
@@ -1277,14 +1354,14 @@ export default function EventsTab({
                           </View>
                         )}
 
-                        {!isNarrow && dayEvents.length > 2 && (
+                        {!isNarrow && dayEvents.length > (isWeeklyMtg ? 1 : 2) && (
                           <Text
                             style={[
                               styles.moreEventsHint,
                               isSelected && styles.dayNumberSelected,
                             ]}
                           >
-                            +{dayEvents.length - 2} more
+                            +{dayEvents.length - (isWeeklyMtg ? 1 : 2)} more
                           </Text>
                         )}
                       </AnimatedButton>
@@ -1315,12 +1392,38 @@ export default function EventsTab({
               )}
             </View>
 
-            {selectedDateEvents.length === 0 ? (
-              <View style={styles.emptySelectedDateCard}>
-                <Text style={styles.emptySelectedDateText}>
-                  No squadron events scheduled on {formatDisplayDate(selectedCalendarDate)}.
+            {selectedDateIsWeeklyMeeting && (
+              <View style={styles.weeklyMeetingSummaryCard}>
+                <View style={styles.weeklyMeetingBadgeRow}>
+                  <View style={styles.weeklyMeetingTag}>
+                    <Text style={styles.weeklyMeetingTagText}>
+                      WEEKLY SQUADRON MEETING
+                    </Text>
+                  </View>
+                  <View style={styles.weeklyUodTag}>
+                    <Text style={styles.weeklyUodTagText}>
+                      Cadet UOD: {getWeeklyCadetUniform(selectedCalendarDate)}
+                    </Text>
+                  </View>
+                </View>
+                <Text style={styles.weeklyMeetingCardTitle}>
+                  Regular Weekly Meeting ({WEEKDAY_HEADERS[weeklyMeetingDay]}s)
+                </Text>
+                <Text style={styles.weeklyMeetingCardMeta}>
+                  {weeklyMeetingTime}
+                  {weeklyMeetingLocation ? ` • ${weeklyMeetingLocation}` : ''}
                 </Text>
               </View>
+            )}
+
+            {selectedDateEvents.length === 0 ? (
+              !selectedDateIsWeeklyMeeting ? (
+                <View style={styles.emptySelectedDateCard}>
+                  <Text style={styles.emptySelectedDateText}>
+                    No squadron events scheduled on {formatDisplayDate(selectedCalendarDate)}.
+                  </Text>
+                </View>
+              ) : null
             ) : (
               selectedDateEvents.map(renderEventCard)
             )}
@@ -1382,16 +1485,16 @@ const styles = StyleSheet.create({
   viewModeToggle: {
     flexDirection: 'row',
     backgroundColor: THEME.surfaceMuted,
-    borderWidth: 1.5,
+    borderWidth: 2,
     borderColor: THEME.border,
-    borderRadius: 10,
+    borderRadius: 5,
     padding: 3,
     gap: 4,
   },
   viewModeBtn: {
     paddingVertical: 6,
     paddingHorizontal: 12,
-    borderRadius: 8,
+    borderRadius: 4,
   },
   viewModeBtnActive: {
     backgroundColor: THEME.olive,
@@ -1406,15 +1509,15 @@ const styles = StyleSheet.create({
   },
   calendarCard: {
     backgroundColor: THEME.surface,
-    borderWidth: 1.5,
+    borderWidth: 2,
     borderColor: THEME.border,
-    borderRadius: 14,
+    borderRadius: 6,
     padding: 16,
     marginBottom: 16,
     shadowColor: THEME.shadow,
-    shadowOffset: { width: 0, height: 4 },
+    shadowOffset: { width: 3, height: 3 },
     shadowOpacity: 1,
-    shadowRadius: 10,
+    shadowRadius: 0,
   },
   calendarTopBar: {
     flexDirection: 'row',
@@ -1431,11 +1534,11 @@ const styles = StyleSheet.create({
   },
   calNavBtn: {
     backgroundColor: THEME.surfaceMuted,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: THEME.border,
     paddingHorizontal: 11,
     paddingVertical: 6,
-    borderRadius: 8,
+    borderRadius: 5,
   },
   calNavBtnText: {
     fontSize: 12,
@@ -1444,26 +1547,26 @@ const styles = StyleSheet.create({
   },
   calTodayBtn: {
     backgroundColor: THEME.ochreLight,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: THEME.ochre,
     paddingHorizontal: 11,
     paddingVertical: 6,
-    borderRadius: 8,
+    borderRadius: 5,
   },
   calTodayBtnText: {
     fontSize: 12,
     fontWeight: '800',
-    color: THEME.ink,
+    color: THEME.ochreDark,
   },
   calendarMonthTitle: {
     fontSize: 17,
     fontWeight: '900',
-    color: THEME.oliveDark,
+    color: THEME.ink,
   },
   weekdayRow: {
     flexDirection: 'row',
-    borderBottomWidth: 1,
-    borderBottomColor: THEME.surfaceMuted,
+    borderBottomWidth: 1.5,
+    borderBottomColor: THEME.borderMuted,
     paddingBottom: 8,
     marginBottom: 6,
   },
@@ -1474,7 +1577,7 @@ const styles = StyleSheet.create({
   weekdayText: {
     fontSize: 11,
     fontWeight: '800',
-    color: THEME.textMuted,
+    color: THEME.ochreDark,
     textTransform: 'uppercase',
     letterSpacing: 0.4,
   },
@@ -1488,18 +1591,22 @@ const styles = StyleSheet.create({
   dayCellEmpty: {
     flex: 1,
     minHeight: 54,
-    borderRadius: 10,
+    borderRadius: 4,
     backgroundColor: 'transparent',
   },
   dayCell: {
     flex: 1,
     minHeight: 74,
     backgroundColor: THEME.bgSubtle,
-    borderWidth: 1,
-    borderColor: THEME.border,
-    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: THEME.borderMuted,
+    borderRadius: 4,
     padding: 6,
     justifyContent: 'flex-start',
+  },
+  dayCellWeeklyMtg: {
+    borderColor: THEME.border,
+    backgroundColor: THEME.surfaceMuted,
   },
   dayCellNarrow: {
     minHeight: 52,
@@ -1509,12 +1616,12 @@ const styles = StyleSheet.create({
   dayCellToday: {
     backgroundColor: THEME.ochreLight,
     borderColor: THEME.ochre,
-    borderWidth: 1.5,
+    borderWidth: 2,
   },
   dayCellSelected: {
     backgroundColor: THEME.olive,
-    borderColor: THEME.oliveDark,
-    borderWidth: 1.5,
+    borderColor: THEME.ochre,
+    borderWidth: 2,
   },
   dayCellHeader: {
     flexDirection: 'row',
@@ -1536,7 +1643,7 @@ const styles = StyleSheet.create({
   },
   dayCountBadge: {
     backgroundColor: THEME.oliveLight,
-    borderRadius: 999,
+    borderRadius: 3,
     minWidth: 17,
     height: 17,
     paddingHorizontal: 4,
@@ -1552,17 +1659,32 @@ const styles = StyleSheet.create({
     color: THEME.oliveDark,
   },
   dayCountBadgeTextSelected: {
-    color: THEME.ink,
+    color: '#08111F',
+  },
+  weeklyMtgChip: {
+    marginTop: 4,
+    backgroundColor: THEME.ochreLight,
+    borderWidth: 1,
+    borderColor: THEME.ochre,
+    borderRadius: 3,
+    paddingHorizontal: 4,
+    paddingVertical: 1.5,
+  },
+  weeklyMtgChipText: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: THEME.ochreDark,
   },
   dayEventChip: {
     marginTop: 4,
     backgroundColor: THEME.oliveLight,
-    borderRadius: 6,
+    borderRadius: 3,
     paddingHorizontal: 5,
     paddingVertical: 2,
   },
   dayEventChipSelected: {
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    backgroundColor: 'rgba(8, 17, 31, 0.35)',
+    borderColor: 'rgba(255, 255, 255, 0.35)',
   },
   dayEventChipText: {
     fontSize: 10,
@@ -1577,14 +1699,20 @@ const styles = StyleSheet.create({
     gap: 3,
     marginTop: 5,
   },
+  mobileWeeklyDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 1,
+    backgroundColor: THEME.ochre,
+  },
   mobileEventDot: {
     width: 6,
     height: 6,
-    borderRadius: 3,
-    backgroundColor: THEME.olive,
+    borderRadius: 1,
+    backgroundColor: THEME.oliveDark,
   },
   mobileEventDotSelected: {
-    backgroundColor: THEME.ochreLight,
+    backgroundColor: '#FFFFFF',
   },
   moreEventsHint: {
     fontSize: 10,
@@ -1606,7 +1734,7 @@ const styles = StyleSheet.create({
   selectedDateOverline: {
     fontSize: 10,
     fontWeight: '900',
-    color: THEME.olive,
+    color: THEME.ochreDark,
     letterSpacing: 0.7,
   },
   selectedDateTitle: {
@@ -1616,22 +1744,78 @@ const styles = StyleSheet.create({
   },
   scheduleOnDateBtn: {
     backgroundColor: THEME.oliveLight,
-    borderWidth: 1.5,
+    borderWidth: 2,
     borderColor: THEME.border,
     paddingHorizontal: 12,
     paddingVertical: 7,
-    borderRadius: 9,
+    borderRadius: 5,
   },
   scheduleOnDateBtnText: {
     fontSize: 12,
     fontWeight: '800',
     color: THEME.oliveDark,
   },
-  emptySelectedDateCard: {
+  weeklyMeetingSummaryCard: {
     backgroundColor: THEME.surface,
+    borderWidth: 2,
+    borderColor: THEME.ochre,
+    borderRadius: 6,
+    padding: 14,
+    marginBottom: 12,
+    shadowColor: THEME.shadow,
+    shadowOffset: { width: 3, height: 3 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+  },
+  weeklyMeetingBadgeRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 6,
+  },
+  weeklyMeetingTag: {
+    backgroundColor: THEME.ochreLight,
+    borderWidth: 1,
+    borderColor: THEME.ochre,
+    borderRadius: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  weeklyMeetingTagText: {
+    fontSize: 10,
+    fontWeight: '900',
+    color: THEME.ochreDark,
+    letterSpacing: 0.5,
+  },
+  weeklyUodTag: {
+    backgroundColor: THEME.oliveLight,
     borderWidth: 1,
     borderColor: THEME.border,
-    borderRadius: 12,
+    borderRadius: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  weeklyUodTagText: {
+    fontSize: 10,
+    fontWeight: '900',
+    color: THEME.oliveDark,
+  },
+  weeklyMeetingCardTitle: {
+    fontSize: 16,
+    fontWeight: '900',
+    color: THEME.ink,
+  },
+  weeklyMeetingCardMeta: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: THEME.textSecondary,
+    marginTop: 2,
+  },
+  emptySelectedDateCard: {
+    backgroundColor: THEME.surface,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    borderRadius: 6,
     padding: 14,
   },
   emptySelectedDateText: {
@@ -1652,19 +1836,19 @@ const styles = StyleSheet.create({
   subtitle: { fontSize: 13, fontWeight: '600', color: THEME.textSecondary, marginTop: 2 },
   createBtn: {
     backgroundColor: THEME.olive,
-    borderWidth: 1.5,
-    borderColor: THEME.oliveDark,
+    borderWidth: 2,
+    borderColor: THEME.border,
     paddingVertical: 10,
     paddingHorizontal: 16,
-    borderRadius: 10,
+    borderRadius: 5,
   },
   createBtnText: { color: THEME.textOnDark, fontSize: 13, fontWeight: '800' },
   centeredBox: { paddingVertical: 40, alignItems: 'center' },
   emptyCard: {
     backgroundColor: THEME.surface,
-    borderWidth: 1.5,
+    borderWidth: 2,
     borderColor: THEME.border,
-    borderRadius: 14,
+    borderRadius: 6,
     padding: 30,
     alignItems: 'center',
   },
@@ -1672,9 +1856,9 @@ const styles = StyleSheet.create({
   emptySubtitle: { fontSize: 13, color: THEME.textSecondary, textAlign: 'center' },
   eventCard: {
     backgroundColor: THEME.surface,
-    borderWidth: 1.5,
+    borderWidth: 2,
     borderColor: THEME.border,
-    borderRadius: 14,
+    borderRadius: 6,
     padding: 16,
     marginBottom: 14,
   },
@@ -1691,7 +1875,7 @@ const styles = StyleSheet.create({
   openDashboardChevron: {
     fontSize: 13,
     fontWeight: '800',
-    color: THEME.olive,
+    color: THEME.ochreDark,
     flexShrink: 0,
   },
   eventCardFooter: {
@@ -1700,29 +1884,29 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 8,
     paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: THEME.surfaceMuted,
+    borderTopWidth: 1.5,
+    borderTopColor: THEME.borderMuted,
   },
   peopleCountPill: {
     backgroundColor: THEME.surfaceMuted,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: THEME.border,
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 8,
+    borderRadius: 4,
   },
   peopleCountText: { fontSize: 12, fontWeight: '800', color: THEME.ink },
   statusPill: {
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: THEME.border,
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 8,
+    borderRadius: 4,
   },
-  statusPillSent: { backgroundColor: THEME.mossLight },
-  statusPillPending: { backgroundColor: THEME.ochreLight },
+  statusPillSent: { backgroundColor: THEME.mossLight, borderColor: THEME.moss },
+  statusPillPending: { backgroundColor: THEME.ochreLight, borderColor: THEME.ochre },
   statusPillText: { fontSize: 12, fontWeight: '800' },
-  statusPillSentText: { color: THEME.oliveDark },
+  statusPillSentText: { color: THEME.moss },
   statusPillPendingText: { color: THEME.ochreDark },
   dashboardTopBar: {
     flexDirection: 'row',
@@ -1735,42 +1919,42 @@ const styles = StyleSheet.create({
   dashboardTopActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   backMenuBtn: {
     backgroundColor: THEME.surfaceMuted,
-    borderWidth: 1.5,
+    borderWidth: 2,
     borderColor: THEME.border,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 10,
+    borderRadius: 5,
   },
   backMenuBtnText: { fontSize: 13, fontWeight: '800', color: THEME.ink },
   editBtn: {
     backgroundColor: THEME.slateLight,
-    borderWidth: 1.5,
+    borderWidth: 2,
     borderColor: THEME.border,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 10,
+    borderRadius: 5,
   },
   editBtnText: { fontSize: 13, fontWeight: '800', color: THEME.slateDark },
   deleteBtn: {
     backgroundColor: THEME.terracottaLight,
-    borderWidth: 1.5,
-    borderColor: THEME.border,
+    borderWidth: 2,
+    borderColor: THEME.terracotta,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 10,
+    borderRadius: 5,
   },
   deleteBtnText: { fontSize: 13, fontWeight: '800', color: THEME.terracottaDark },
   dashboardHeroCard: {
     backgroundColor: THEME.surface,
-    borderWidth: 1.5,
+    borderWidth: 2,
     borderColor: THEME.border,
-    borderRadius: 14,
+    borderRadius: 6,
     padding: 18,
     marginBottom: 14,
     shadowColor: THEME.shadow,
-    shadowOffset: { width: 0, height: 4 },
+    shadowOffset: { width: 3, height: 3 },
     shadowOpacity: 1,
-    shadowRadius: 12,
+    shadowRadius: 0,
   },
   badgeRow: { flexDirection: 'row', flexWrap: 'wrap', marginBottom: 10 },
   dashboardTitle: { fontSize: 21, fontWeight: '900', color: THEME.ink },
@@ -1778,52 +1962,52 @@ const styles = StyleSheet.create({
   dashboardMetaSub: { fontSize: 14, fontWeight: '700', color: THEME.ink, marginTop: 3 },
   dashboardLocation: { fontSize: 13, fontWeight: '600', color: THEME.textSecondary, marginTop: 5 },
   descriptionBox: {
-    backgroundColor: THEME.surfaceMuted,
-    borderRadius: 10,
+    backgroundColor: THEME.bgSubtle,
+    borderRadius: 5,
     padding: 12,
     marginTop: 12,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: THEME.border,
   },
   descriptionText: { fontSize: 14, color: THEME.ink, lineHeight: 20, fontWeight: '500' },
   dashboardActionStrip: {
     marginTop: 16,
     paddingTop: 14,
-    borderTopWidth: 1,
-    borderTopColor: THEME.surfaceMuted,
+    borderTopWidth: 1.5,
+    borderTopColor: THEME.borderMuted,
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 10,
   },
   requestAttendanceBtn: {
     backgroundColor: THEME.olive,
-    borderWidth: 1.5,
-    borderColor: THEME.oliveDark,
+    borderWidth: 2,
+    borderColor: THEME.border,
     paddingVertical: 11,
     paddingHorizontal: 16,
-    borderRadius: 10,
+    borderRadius: 5,
     alignItems: 'center',
   },
   requestAttendanceBtnText: { color: THEME.textOnDark, fontSize: 14, fontWeight: '800' },
   viewAttendanceBtn: {
     backgroundColor: THEME.ochreLight,
-    borderWidth: 1.5,
+    borderWidth: 2,
     borderColor: THEME.ochre,
     paddingVertical: 10,
     paddingHorizontal: 14,
-    borderRadius: 10,
+    borderRadius: 5,
   },
-  viewAttendanceBtnText: { color: THEME.ink, fontSize: 13, fontWeight: '800' },
+  viewAttendanceBtnText: { color: THEME.ochreDark, fontSize: 13, fontWeight: '800' },
   dashboardSectionCard: {
     backgroundColor: THEME.surface,
-    borderWidth: 1.5,
+    borderWidth: 2,
     borderColor: THEME.border,
-    borderRadius: 14,
+    borderRadius: 6,
     padding: 16,
     shadowColor: THEME.shadow,
-    shadowOffset: { width: 0, height: 3 },
+    shadowOffset: { width: 3, height: 3 },
     shadowOpacity: 1,
-    shadowRadius: 8,
+    shadowRadius: 0,
   },
   sectionHeaderRow: {
     flexDirection: 'row',
@@ -1840,31 +2024,31 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingVertical: 10,
     borderTopWidth: 1,
-    borderTopColor: THEME.surfaceMuted,
+    borderTopColor: THEME.borderMuted,
   },
   personInfo: { flex: 1, minWidth: 0 },
   personName: { fontSize: 14, fontWeight: '800', color: THEME.ink },
   personEmail: { fontSize: 12, fontWeight: '600', color: THEME.textMuted, marginTop: 1 },
   rsvpBadge: {
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: THEME.border,
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 8,
+    borderRadius: 4,
     flexShrink: 0,
   },
-  rsvpYes: { backgroundColor: THEME.mossLight },
-  rsvpYesText: { color: THEME.oliveDark },
-  rsvpNo: { backgroundColor: THEME.terracottaLight },
+  rsvpYes: { backgroundColor: THEME.mossLight, borderColor: THEME.moss },
+  rsvpYesText: { color: THEME.moss },
+  rsvpNo: { backgroundColor: THEME.terracottaLight, borderColor: THEME.terracotta },
   rsvpNoText: { color: THEME.terracottaDark },
-  rsvpMaybe: { backgroundColor: THEME.ochreLight },
+  rsvpMaybe: { backgroundColor: THEME.ochreLight, borderColor: THEME.ochre },
   rsvpMaybeText: { color: THEME.ochreDark },
   rsvpNa: { backgroundColor: THEME.surfaceMuted },
   rsvpNaText: { color: THEME.textSecondary },
   rsvpBadgeText: { fontSize: 11, fontWeight: '800' },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(19, 38, 64, 0.52)',
+    backgroundColor: 'rgba(4, 10, 20, 0.78)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 14,
@@ -1873,27 +2057,27 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 490,
     backgroundColor: THEME.surface,
-    borderRadius: 16,
+    borderRadius: 6,
     padding: 20,
-    borderWidth: 1.5,
+    borderWidth: 2,
     borderColor: THEME.border,
     shadowColor: THEME.shadow,
-    shadowOffset: { width: 0, height: 10 },
+    shadowOffset: { width: 4, height: 4 },
     shadowOpacity: 1,
-    shadowRadius: 20,
+    shadowRadius: 0,
   },
   confirmModalCard: {
     width: '100%',
     maxWidth: 400,
     backgroundColor: THEME.surface,
-    borderRadius: 16,
+    borderRadius: 6,
     padding: 20,
-    borderWidth: 1.5,
+    borderWidth: 2,
     borderColor: THEME.border,
     shadowColor: THEME.shadow,
-    shadowOffset: { width: 0, height: 10 },
+    shadowOffset: { width: 4, height: 4 },
     shadowOpacity: 1,
-    shadowRadius: 20,
+    shadowRadius: 0,
   },
   modalTitle: { fontSize: 19, fontWeight: '900', color: THEME.ink, marginBottom: 4 },
   modalSubtitle: { fontSize: 13, color: THEME.textSecondary, marginBottom: 16 },
@@ -1901,7 +2085,7 @@ const styles = StyleSheet.create({
   inputLabel: {
     fontSize: 12,
     fontWeight: '800',
-    color: THEME.ink,
+    color: THEME.ochreDark,
     textTransform: 'uppercase',
     letterSpacing: 0.4,
     marginBottom: 6,
@@ -1914,10 +2098,10 @@ const styles = StyleSheet.create({
   },
   twoColRow: { flexDirection: 'row', gap: 10 },
   textInput: {
-    backgroundColor: THEME.surface,
-    borderWidth: 1.5,
+    backgroundColor: THEME.bgSubtle,
+    borderWidth: 2,
     borderColor: THEME.border,
-    borderRadius: 10,
+    borderRadius: 5,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 15,
@@ -1927,14 +2111,14 @@ const styles = StyleSheet.create({
   presetChipRow: { flexDirection: 'row', marginTop: 8 },
   presetChip: {
     backgroundColor: THEME.surfaceMuted,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: THEME.border,
-    borderRadius: 8,
+    borderRadius: 4,
     paddingHorizontal: 10,
     paddingVertical: 6,
     marginRight: 6,
   },
-  presetChipActive: { backgroundColor: THEME.olive },
+  presetChipActive: { backgroundColor: THEME.olive, borderColor: THEME.ochre },
   presetChipText: { fontSize: 11, fontWeight: '800', color: THEME.ink },
   presetChipTextActive: { color: THEME.textOnDark },
   inviteHeaderRow: {
@@ -1946,18 +2130,18 @@ const styles = StyleSheet.create({
   },
   selectAllBtn: {
     backgroundColor: THEME.surfaceMuted,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: THEME.border,
     paddingHorizontal: 9,
     paddingVertical: 4,
-    borderRadius: 7,
+    borderRadius: 4,
   },
   selectAllText: { fontSize: 11, fontWeight: '800', color: THEME.oliveDark },
   rosterListBox: {
-    borderWidth: 1.5,
+    borderWidth: 2,
     borderColor: THEME.border,
-    borderRadius: 10,
-    backgroundColor: THEME.surface,
+    borderRadius: 5,
+    backgroundColor: THEME.bgSubtle,
     marginBottom: 16,
     overflow: 'hidden',
   },
@@ -1968,14 +2152,14 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 12,
     borderBottomWidth: 1,
-    borderBottomColor: THEME.surfaceMuted,
+    borderBottomColor: THEME.borderMuted,
   },
   inviteOptionRowActive: { backgroundColor: THEME.oliveLight },
   inviteOptionRowLocked: { backgroundColor: THEME.surfaceMuted },
   checkbox: {
     width: 19,
     height: 19,
-    borderRadius: 6,
+    borderRadius: 3,
     borderWidth: 1.5,
     borderColor: THEME.border,
     backgroundColor: THEME.surface,
@@ -1983,8 +2167,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     flexShrink: 0,
   },
-  checkboxChecked: { backgroundColor: THEME.olive, borderColor: THEME.oliveDark },
-  checkboxLocked: { backgroundColor: THEME.slate, borderColor: THEME.slateDark },
+  checkboxChecked: { backgroundColor: THEME.olive, borderColor: THEME.ochre },
+  checkboxLocked: { backgroundColor: THEME.slate, borderColor: THEME.border },
   checkboxMark: { color: THEME.textOnDark, fontSize: 12, fontWeight: '900' },
   inviteNameRow: {
     flexDirection: 'row',
@@ -2000,9 +2184,9 @@ const styles = StyleSheet.create({
     borderColor: THEME.ochre,
     paddingHorizontal: 7,
     paddingVertical: 2,
-    borderRadius: 6,
+    borderRadius: 4,
   },
-  creatorLockPillText: { fontSize: 10, fontWeight: '800', color: THEME.ink },
+  creatorLockPillText: { fontSize: 10, fontWeight: '800', color: THEME.ochreDark },
   inviteMemberEmail: { fontSize: 11, fontWeight: '600', color: THEME.textMuted },
   modalFooter: {
     flexDirection: 'row',
@@ -2014,28 +2198,28 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.surfaceMuted,
     paddingVertical: 10,
     paddingHorizontal: 14,
-    borderRadius: 10,
-    borderWidth: 1.5,
+    borderRadius: 5,
+    borderWidth: 2,
     borderColor: THEME.border,
   },
   cancelBtnText: { fontSize: 14, fontWeight: '800', color: THEME.ink },
   submitBtn: {
     backgroundColor: THEME.olive,
-    borderWidth: 1.5,
-    borderColor: THEME.oliveDark,
+    borderWidth: 2,
+    borderColor: THEME.border,
     paddingVertical: 10,
     paddingHorizontal: 18,
-    borderRadius: 10,
+    borderRadius: 5,
     alignItems: 'center',
   },
   submitBtnText: { color: THEME.textOnDark, fontSize: 14, fontWeight: '800' },
   confirmDeleteBtn: {
     backgroundColor: THEME.terracotta,
-    borderWidth: 1.5,
-    borderColor: THEME.terracottaDark,
+    borderWidth: 2,
+    borderColor: THEME.border,
     paddingVertical: 10,
     paddingHorizontal: 18,
-    borderRadius: 10,
+    borderRadius: 5,
     alignItems: 'center',
   },
   confirmDeleteBtnText: { color: THEME.textOnDark, fontSize: 14, fontWeight: '800' },
