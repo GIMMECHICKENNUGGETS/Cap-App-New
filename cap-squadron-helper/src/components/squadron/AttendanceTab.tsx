@@ -138,7 +138,6 @@ export default function AttendanceTab({
       const visibleEvents = loadedEvents.filter(
         (ev) =>
           isDevUser ||
-          ev.created_by === currentUserId ||
           loadedResponses.some(
             (r) => r.event_id === ev.id && r.user_id === currentUserId
           )

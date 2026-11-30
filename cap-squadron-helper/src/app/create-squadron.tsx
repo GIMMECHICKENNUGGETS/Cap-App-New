@@ -10,10 +10,14 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AnimatedButton } from '@/components/AnimatedButton';
-import { formatCapMemberName } from '@/lib/capFormat';
+import {
+  DEFAULT_MEMBER_TYPES,
+  formatCapMemberName,
+  inferCapAccountType,
+} from '@/lib/capFormat';
 import { showAppAlert } from '@/lib/notifications';
 import { supabase } from '@/lib/supabase';
-import { THEME } from '@/lib/theme';
+import { isDevAccessUser, THEME } from '@/lib/theme';
 
 interface RegionState {
   code: string;
@@ -189,6 +193,7 @@ export default function CreateSquadronScreen() {
           wing: `${selectedState.code}WG`,
           state: selectedState.code,
           created_by: user.id,
+          member_types: DEFAULT_MEMBER_TYPES,
         })
         .select('id')
         .single();
@@ -200,17 +205,22 @@ export default function CreateSquadronScreen() {
         throw createErr;
       }
 
-      const adminName = formatCapMemberName(
+      const rawAdminName =
         user.user_metadata?.full_name ||
-          user.user_metadata?.name ||
-          user.email ||
-          'Squadron Admin'
-      );
+        user.user_metadata?.name ||
+        user.email ||
+        'Squadron Admin';
+      const rawAdminRank = user.user_metadata?.rank || null;
+      const adminName = formatCapMemberName(rawAdminName, rawAdminRank);
+      const adminType = isDevAccessUser(user)
+        ? 'senior'
+        : inferCapAccountType(user.email, adminName, rawAdminRank);
 
       const { error: memberErr } = await supabase.from('squadron_members').insert({
         squadron_id: created.id,
         user_id: user.id,
         role: 'admin',
+        account_type: adminType,
         can_create_events: true,
         full_name: adminName,
         email: user.email,

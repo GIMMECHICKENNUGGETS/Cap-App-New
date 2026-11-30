@@ -16,7 +16,11 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AnimatedButton } from '@/components/AnimatedButton';
-import { formatCapMemberName } from '@/lib/capFormat';
+import {
+  DEFAULT_MEMBER_TYPES,
+  formatCapMemberName,
+  inferCapAccountType,
+} from '@/lib/capFormat';
 import { copyJoinCode, showAppAlert } from '@/lib/notifications';
 import { supabase } from '@/lib/supabase';
 import {
@@ -65,11 +69,32 @@ export default function HomeScreen() {
     try {
       const rawName =
         u.user_metadata?.full_name || u.user_metadata?.name || u.email || 'Cadet / Member';
-      const formatted = formatCapMemberName(rawName);
+      const rawRank = u.user_metadata?.rank || null;
+      const formatted = formatCapMemberName(rawName, rawRank);
+      const inferredType = isDevAccessUser(u)
+        ? 'senior'
+        : inferCapAccountType(u.email, rawName, rawRank);
+
+      const { data: existingProfile } = await supabase
+        .from('profiles')
+        .select('account_type, full_name, rank')
+        .eq('id', u.id)
+        .maybeSingle();
+
+      const resolvedAccountType =
+        existingProfile?.account_type && existingProfile.account_type !== 'other'
+          ? existingProfile.account_type
+          : inferCapAccountType(
+              u.email,
+              existingProfile?.full_name || formatted,
+              existingProfile?.rank || rawRank
+            ) || inferredType;
+
       await supabase.from('profiles').upsert({
         id: u.id,
         email: u.email,
-        full_name: formatted,
+        full_name: existingProfile?.full_name || formatted,
+        account_type: isDevAccessUser(u) ? 'senior' : resolvedAccountType,
         last_logged_in: new Date().toISOString(),
       });
     } catch {
@@ -411,19 +436,47 @@ export default function HomeScreen() {
         throw new Error('Invalid join code. Check with your squadron leadership.');
       }
 
-      const formattedName = formatCapMemberName(
+      const rawName =
         user.user_metadata?.full_name ||
-          user.user_metadata?.name ||
-          user.email ||
-          'Cadet / Member'
-      );
+        user.user_metadata?.name ||
+        user.email ||
+        'Cadet / Member';
+      const rawRank = user.user_metadata?.rank || null;
+      const formattedName = formatCapMemberName(rawName, rawRank);
+
+      const { data: prof } = await supabase
+        .from('profiles')
+        .select('account_type, full_name, rank')
+        .eq('id', user.id)
+        .maybeSingle();
+
+      const { data: existingMembership } = await supabase
+        .from('squadron_members')
+        .select('account_type, role')
+        .eq('squadron_id', found.id)
+        .eq('user_id', user.id)
+        .maybeSingle();
+
+      const detectedType = isDevAccessUser(user)
+        ? 'senior'
+        : existingMembership?.account_type ||
+          (prof?.account_type && prof.account_type !== 'other'
+            ? prof.account_type
+            : inferCapAccountType(
+                user.email,
+                prof?.full_name || formattedName,
+                prof?.rank || rawRank
+              ));
 
       const { error: upsertErr } = await supabase.from('squadron_members').upsert(
         {
           squadron_id: found.id,
           user_id: user.id,
-          role: isDevAccessUser(user) ? 'admin' : 'member',
-          full_name: formattedName,
+          role:
+            existingMembership?.role ||
+            (isDevAccessUser(user) ? 'admin' : 'member'),
+          account_type: detectedType,
+          full_name: prof?.full_name || formattedName,
           email: user.email,
         },
         { onConflict: 'squadron_id,user_id' }
@@ -469,6 +522,7 @@ export default function HomeScreen() {
           join_code: generatedCode,
           code: generatedCode,
           invite_code: generatedCode,
+          member_types: DEFAULT_MEMBER_TYPES,
         })
         .select()
         .single();
@@ -487,17 +541,22 @@ export default function HomeScreen() {
 
       if (!created) throw new Error('Could not create squadron.');
 
-      const adminName = formatCapMemberName(
+      const rawAdminName =
         user.user_metadata?.full_name ||
-          user.user_metadata?.name ||
-          user.email ||
-          'Squadron Admin'
-      );
+        user.user_metadata?.name ||
+        user.email ||
+        'Squadron Admin';
+      const rawAdminRank = user.user_metadata?.rank || null;
+      const adminName = formatCapMemberName(rawAdminName, rawAdminRank);
+      const adminType = isDevAccessUser(user)
+        ? 'senior'
+        : inferCapAccountType(user.email, adminName, rawAdminRank);
 
       const { error: memberErr } = await supabase.from('squadron_members').insert({
         squadron_id: created.id,
         user_id: user.id,
         role: 'admin',
+        account_type: adminType,
         can_create_events: true,
         full_name: adminName,
         email: user.email,

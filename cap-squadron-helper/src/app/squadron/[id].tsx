@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   ScrollView,
@@ -15,7 +15,12 @@ import EventsTab from '@/components/squadron/EventsTab';
 import RosterTab from '@/components/squadron/RosterTab';
 import SettingsTab from '@/components/squadron/SettingsTab';
 import StreamTab from '@/components/squadron/StreamTab';
-import { formatCapMemberName } from '@/lib/capFormat';
+import {
+  formatCapMemberName,
+  getMemberTypePermissions,
+  inferCapAccountType,
+  normalizeSquadronMemberTypes,
+} from '@/lib/capFormat';
 import {
   dispatchDevNotification,
   getUserLastSeenAtAsync,
@@ -27,7 +32,7 @@ import { Squadron, SquadronMember, StreamPost } from '@/types/squadron';
 
 type TabKey = 'stream' | 'events' | 'attendance' | 'roster' | 'chain' | 'settings';
 
-const TABS: Array<{ key: TabKey; label: string }> = [
+const ALL_TABS: Array<{ key: TabKey; label: string }> = [
   { key: 'stream', label: 'Stream' },
   { key: 'events', label: 'Events' },
   { key: 'attendance', label: 'Attendance' },
@@ -103,7 +108,12 @@ export default function SquadronWorkspaceScreen() {
       if (sqErr || !sqData) {
         throw new Error(sqErr?.message || 'Squadron not found.');
       }
-      setSquadron(sqData);
+
+      const normalizedSquadron: Squadron = {
+        ...sqData,
+        member_types: normalizeSquadronMemberTypes(sqData.member_types),
+      };
+      setSquadron(normalizedSquadron);
 
       const { data: memberRows, error: memErr } = await supabase
         .from('squadron_members')
@@ -115,7 +125,12 @@ export default function SquadronWorkspaceScreen() {
       const memberIds = rawMembers.map((m) => m.user_id).filter(Boolean);
       const profileMap = new Map<
         string,
-        { full_name?: string | null; email?: string | null; rank?: string | null }
+        {
+          full_name?: string | null;
+          email?: string | null;
+          rank?: string | null;
+          account_type?: string | null;
+        }
       >();
 
       if (memberIds.length > 0) {
@@ -128,9 +143,14 @@ export default function SquadronWorkspaceScreen() {
             full_name: p.full_name || p.name || p.display_name,
             email: p.email,
             rank: p.rank || p.grade || p.cap_rank,
+            account_type: p.account_type,
           });
         });
       }
+
+      const validTypeIds = new Set(
+        normalizeSquadronMemberTypes(normalizedSquadron.member_types).map((t) => t.id)
+      );
 
       const normalizedMembers: SquadronMember[] = rawMembers.map((m: any) => {
         const joinedProfile = Array.isArray(m.profiles) ? m.profiles[0] : m.profiles;
@@ -163,10 +183,23 @@ export default function SquadronWorkspaceScreen() {
           (m.user_id === user.id ? user.email : '') ||
           '';
 
+        const storedType = m.account_type || prof?.account_type || '';
+        const inferredType = inferCapAccountType(email, rawName, rawRank);
+        let accountType = 'other';
+        if (storedType && validTypeIds.has(storedType)) {
+          accountType =
+            storedType === 'other' && inferredType !== 'other'
+              ? inferredType
+              : storedType;
+        } else if (validTypeIds.has(inferredType)) {
+          accountType = inferredType;
+        }
+
         return {
           id: m.id || m.user_id,
           user_id: m.user_id,
           role: m.role === 'admin' ? 'admin' : 'member',
+          account_type: accountType,
           full_name: formattedName,
           email,
           can_create_events: Boolean(m.can_create_events),
@@ -195,13 +228,23 @@ export default function SquadronWorkspaceScreen() {
         ).length;
         setUnreadStream(newPostsCount);
 
-        const { data: newEventsRows } = await supabase
+        let newEventsQuery = supabase
           .from('squadron_calendar_events')
-          .select('id, created_by, created_at')
+          .select('id, created_by, invited_user_ids, created_at')
           .eq('squadron_id', squadronId)
           .gt('created_at', lastSeen);
+
+        if (!devMode) {
+          newEventsQuery = newEventsQuery.contains('invited_user_ids', [user.id]);
+        }
+
+        const { data: newEventsRows } = await newEventsQuery;
         const newEventsCount = (Array.isArray(newEventsRows) ? newEventsRows : []).filter(
-          (ev) => ev.created_by !== user.id
+          (ev: any) =>
+            ev.created_by !== user.id &&
+            (devMode ||
+              (Array.isArray(ev.invited_user_ids) &&
+                ev.invited_user_ids.includes(user.id)))
         ).length;
         setUnreadEvents(newEventsCount);
 
@@ -272,7 +315,11 @@ export default function SquadronWorkspaceScreen() {
         },
         (payload) => {
           const newEv: any = payload.new;
-          if (newEv && newEv.created_by !== currentUserId) {
+          const isParticipant =
+            isDevUser ||
+            (Array.isArray(newEv?.invited_user_ids) &&
+              newEv.invited_user_ids.includes(currentUserId));
+          if (newEv && isParticipant && newEv.created_by !== currentUserId) {
             if (activeTabRef.current !== 'events') {
               setUnreadEvents((c) => c + 1);
             }
@@ -328,9 +375,39 @@ export default function SquadronWorkspaceScreen() {
         // ignore cleanup error
       }
     };
-  }, [squadronId, currentUserId]);
+  }, [squadronId, currentUserId, isDevUser]);
+
+  const myMember = members.find((m) => m.user_id === currentUserId);
+  const isAdmin =
+    isDevUser || myMember?.role === 'admin' || squadron?.created_by === currentUserId;
+
+  const { memberType, canViewRoster, canViewChain } = useMemo(
+    () => getMemberTypePermissions(squadron, myMember, isAdmin, isDevUser),
+    [squadron, myMember, isAdmin, isDevUser]
+  );
+
+  const visibleTabs = useMemo(
+    () =>
+      ALL_TABS.filter((tab) => {
+        if (tab.key === 'roster') return canViewRoster;
+        if (tab.key === 'chain') return canViewChain;
+        return true;
+      }),
+    [canViewRoster, canViewChain]
+  );
+
+  // If the current user's account type loses permission for the active tab, redirect gracefully
+  useEffect(() => {
+    if (activeTab === 'roster' && !canViewRoster) {
+      setActiveTab('events');
+    } else if (activeTab === 'chain' && !canViewChain) {
+      setActiveTab('events');
+    }
+  }, [activeTab, canViewRoster, canViewChain]);
 
   const handleSelectTab = (tab: TabKey) => {
+    if (tab === 'roster' && !canViewRoster) return;
+    if (tab === 'chain' && !canViewChain) return;
     setActiveTab(tab);
     if (tab !== 'events') setSelectedEventId(null);
     if (tab === 'stream') setUnreadStream(0);
@@ -340,10 +417,6 @@ export default function SquadronWorkspaceScreen() {
       setUserLastSeenAt(currentUserId, squadronId);
     }
   };
-
-  const myMember = members.find((m) => m.user_id === currentUserId);
-  const isAdmin =
-    isDevUser || myMember?.role === 'admin' || squadron?.created_by === currentUserId;
 
   if (loading) {
     return (
@@ -374,7 +447,13 @@ export default function SquadronWorkspaceScreen() {
   }
 
   const wingOrState = squadron.wing || squadron.state || '';
-  const isChainTab = activeTab === 'chain';
+  const isChainTab = activeTab === 'chain' && canViewChain;
+
+  const badgeLabel = isDevUser
+    ? 'Dev Command'
+    : isAdmin
+      ? `Admin • ${memberType.label}`
+      : memberType.label;
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
@@ -421,11 +500,7 @@ export default function SquadronWorkspaceScreen() {
                     : undefined,
               ]}
             >
-              {isDevUser
-                ? 'Dev Command'
-                : isAdmin
-                  ? 'Command / Admin'
-                  : 'Cadet / Member'}
+              {badgeLabel}
             </Text>
           </View>
         </View>
@@ -436,7 +511,7 @@ export default function SquadronWorkspaceScreen() {
           contentContainerStyle={styles.tabStripContent}
           style={styles.tabStrip}
         >
-          {TABS.map((tab) => {
+          {visibleTabs.map((tab) => {
             const active = activeTab === tab.key;
             const badgeCount =
               tab.key === 'stream'
@@ -500,7 +575,7 @@ export default function SquadronWorkspaceScreen() {
                 isDevUser={isDevUser}
               />
             )}
-            {activeTab === 'roster' && (
+            {activeTab === 'roster' && canViewRoster && (
               <RosterTab
                 squadron={squadron}
                 members={members}
