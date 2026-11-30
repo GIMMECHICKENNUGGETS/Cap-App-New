@@ -46,6 +46,7 @@ export const DEFAULT_MEMBER_TYPES: MemberTypeConfig[] = [
     label: 'Cadet',
     canViewRoster: true,
     canViewChain: true,
+    canManagePromotions: false,
     isSystem: true,
   },
   {
@@ -53,6 +54,7 @@ export const DEFAULT_MEMBER_TYPES: MemberTypeConfig[] = [
     label: 'Senior Member',
     canViewRoster: true,
     canViewChain: true,
+    canManagePromotions: false,
     isSystem: true,
   },
   {
@@ -60,6 +62,7 @@ export const DEFAULT_MEMBER_TYPES: MemberTypeConfig[] = [
     label: 'Other',
     canViewRoster: false,
     canViewChain: false,
+    canManagePromotions: false,
     isSystem: true,
   },
 ];
@@ -137,6 +140,10 @@ export function normalizeSquadronMemberTypes(
         typeof item.canViewChain === 'boolean'
           ? item.canViewChain
           : Boolean(builtin?.canViewChain),
+      canManagePromotions:
+        typeof item.canManagePromotions === 'boolean'
+          ? item.canManagePromotions
+          : Boolean(builtin?.canManagePromotions),
       isSystem: Boolean(builtin?.isSystem || item.isSystem),
     });
   }
@@ -159,6 +166,7 @@ export function getMemberTypePermissions(
   memberType: MemberTypeConfig;
   canViewRoster: boolean;
   canViewChain: boolean;
+  canManagePromotions: boolean;
 } {
   const types = normalizeSquadronMemberTypes(squadron?.member_types);
   const typeId = member?.account_type || 'other';
@@ -172,6 +180,7 @@ export function getMemberTypePermissions(
       memberType: matched,
       canViewRoster: true,
       canViewChain: true,
+      canManagePromotions: true,
     };
   }
 
@@ -179,7 +188,35 @@ export function getMemberTypePermissions(
     memberType: matched,
     canViewRoster: Boolean(matched.canViewRoster),
     canViewChain: Boolean(matched.canViewChain),
+    canManagePromotions: Boolean(
+      member?.can_manage_promotions || matched.canManagePromotions
+    ),
   };
+}
+
+/**
+ * Returns true if the member's formatted name or rank represents a CAP Cadet Officer
+ * (C/2dLt, C/1stLt, C/Capt, C/Maj, C/LtCol, C/Col).
+ */
+export function isCadetOfficerNameOrRank(
+  fullName?: string | null,
+  explicitRank?: string | null
+): boolean {
+  const combined = `${explicitRank || ''} ${fullName || ''}`.trim();
+  return /(?:^|\s|,)c\/\s*(?:2d\s*lt|2nd\s*lt|1st\s*lt|capt|maj|lt\s*col|col)(?:\s|$|,)/i.test(
+    combined
+  );
+}
+
+/**
+ * Classifies a cadet grade into 'airman_nco' (Cadet through C/CMSgt) vs 'officer' (C/2dLt through C/Col).
+ */
+export function getCadetRankTier(grade?: string | null): 'airman_nco' | 'officer' {
+  const g = (grade || '').trim();
+  if (/^c\/(?:2dlt|2ndlt|1stlt|capt|maj|ltcol|col)$/i.test(g.replace(/\s+/g, ''))) {
+    return 'officer';
+  }
+  return 'airman_nco';
 }
 
 function extractBaseNameAndRank(raw: string): {

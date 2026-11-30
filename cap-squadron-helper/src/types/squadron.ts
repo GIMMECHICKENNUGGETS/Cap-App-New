@@ -2,12 +2,28 @@ export type MemberRole = 'admin' | 'member';
 
 export type RsvpStatus = 'yes' | 'maybe' | 'no' | 'na';
 
+export type PromotionRequestType =
+  | 'none'
+  | 'drill_test'
+  | 'sda_review'
+  | 'promotion';
+
 export interface MemberTypeConfig {
   id: string;
   label: string;
   canViewRoster: boolean;
   canViewChain: boolean;
+  canManagePromotions?: boolean;
   isSystem?: boolean;
+}
+
+export interface MonthlyUniformEntry {
+  week: number; // 1..5
+  label?: string; // e.g., "Week 1"
+  date?: string; // optional YYYY-MM-DD
+  cadetUniform: string;
+  seniorUniform: string;
+  focusTopic?: string;
 }
 
 export interface MeetingBriefing {
@@ -18,6 +34,8 @@ export interface MeetingBriefing {
   seniorUniform?: string;
   focusTopic?: string;
   safetyNote?: string;
+  uniformMonth?: string; // e.g., "November 2026"
+  monthlyUniformSchedule?: MonthlyUniformEntry[];
 }
 
 export interface ChainNode {
@@ -55,6 +73,7 @@ export interface SquadronMember {
   full_name: string;
   email: string;
   can_create_events: boolean;
+  can_manage_promotions: boolean;
 }
 
 export interface StreamPost {
@@ -109,6 +128,8 @@ export interface CadetProgressRecord {
   character_done: boolean;
   drill_done: boolean;
   ready_for_review: boolean;
+  request_type?: PromotionRequestType;
+  requested_at?: string | null;
   testing_officer_notes: string;
   updated_at?: string;
 }

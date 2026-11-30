@@ -67,6 +67,7 @@ export default function SettingsTab({
   const [newTypeName, setNewTypeName] = useState('');
   const [newTypeCanViewRoster, setNewTypeCanViewRoster] = useState(false);
   const [newTypeCanViewChain, setNewTypeCanViewChain] = useState(false);
+  const [newTypeCanManagePromotions, setNewTypeCanManagePromotions] = useState(false);
   const [savingMemberTypes, setSavingMemberTypes] = useState(false);
 
   const [displayName, setDisplayName] = useState(currentMember?.full_name || '');
@@ -108,6 +109,7 @@ export default function SettingsTab({
         label: t.label.trim() || t.id,
         canViewRoster: Boolean(t.canViewRoster),
         canViewChain: Boolean(t.canViewChain),
+        canManagePromotions: Boolean(t.canManagePromotions),
         isSystem: Boolean(t.isSystem),
       }));
 
@@ -177,6 +179,7 @@ export default function SettingsTab({
       label,
       canViewRoster: newTypeCanViewRoster,
       canViewChain: newTypeCanViewChain,
+      canManagePromotions: newTypeCanManagePromotions,
       isSystem: false,
     };
 
@@ -184,12 +187,13 @@ export default function SettingsTab({
     setNewTypeName('');
     setNewTypeCanViewRoster(false);
     setNewTypeCanViewChain(false);
+    setNewTypeCanManagePromotions(false);
     await persistMemberTypes(nextTypes);
   };
 
   const handleToggleTypePermission = (
     typeId: string,
-    field: 'canViewRoster' | 'canViewChain'
+    field: 'canViewRoster' | 'canViewChain' | 'canManagePromotions'
   ) => {
     setMemberTypesDraft((prev) =>
       prev.map((t) => (t.id === typeId ? { ...t, [field]: !t[field] } : t))
@@ -518,6 +522,37 @@ export default function SettingsTab({
                       View Chain of Command
                     </Text>
                   </AnimatedButton>
+
+                  <AnimatedButton
+                    elevated={Boolean(typeItem.canManagePromotions)}
+                    shadowOffset={2}
+                    onPress={() =>
+                      handleToggleTypePermission(typeItem.id, 'canManagePromotions')
+                    }
+                    style={[
+                      styles.permToggleBtn,
+                      typeItem.canManagePromotions && styles.permToggleBtnActive,
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.permCheckSquare,
+                        typeItem.canManagePromotions && styles.permCheckSquareActive,
+                      ]}
+                    >
+                      {typeItem.canManagePromotions && (
+                        <Text style={styles.permCheckMark}>✓</Text>
+                      )}
+                    </View>
+                    <Text
+                      style={[
+                        styles.permToggleText,
+                        typeItem.canManagePromotions && styles.permToggleTextActive,
+                      ]}
+                    >
+                      Promotion Permission
+                    </Text>
+                  </AnimatedButton>
                 </View>
               </View>
             ))}
@@ -608,6 +643,35 @@ export default function SettingsTab({
                 ]}
               >
                 View Chain of Command
+              </Text>
+            </AnimatedButton>
+
+            <AnimatedButton
+              elevated={newTypeCanManagePromotions}
+              shadowOffset={2}
+              onPress={() => setNewTypeCanManagePromotions((v) => !v)}
+              style={[
+                styles.permToggleBtn,
+                newTypeCanManagePromotions && styles.permToggleBtnActive,
+              ]}
+            >
+              <View
+                style={[
+                  styles.permCheckSquare,
+                  newTypeCanManagePromotions && styles.permCheckSquareActive,
+                ]}
+              >
+                {newTypeCanManagePromotions && (
+                  <Text style={styles.permCheckMark}>✓</Text>
+                )}
+              </View>
+              <Text
+                style={[
+                  styles.permToggleText,
+                  newTypeCanManagePromotions && styles.permToggleTextActive,
+                ]}
+              >
+                Promotion Permission
               </Text>
             </AnimatedButton>
           </View>

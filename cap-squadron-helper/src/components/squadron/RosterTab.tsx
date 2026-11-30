@@ -92,6 +92,41 @@ export default function RosterTab({
     }
   };
 
+  const handleTogglePromotionPermission = async (member: SquadronMember) => {
+    const nextVal = !member.can_manage_promotions;
+    try {
+      setBusyUserId(member.user_id);
+      const { error } = await supabase
+        .from('squadron_members')
+        .update({ can_manage_promotions: nextVal })
+        .eq('squadron_id', squadron.id)
+        .eq('user_id', member.user_id);
+      if (error) throw error;
+      setMembers((prev) =>
+        prev.map((m) =>
+          m.user_id === member.user_id
+            ? { ...m, can_manage_promotions: nextVal }
+            : m
+        )
+      );
+      showAppAlert(
+        nextVal ? 'Promotion Permission Granted' : 'Promotion Permission Removed',
+        nextVal
+          ? `${member.full_name} can now view and manage this week's promotion requests.`
+          : `Removed individual Promotion Permission for ${member.full_name}.`,
+        'success'
+      );
+    } catch (err: any) {
+      showAppAlert(
+        'Error',
+        err?.message || 'Could not update Promotion Permission.',
+        'error'
+      );
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
   const handleChangeAccountType = async (
     member: SquadronMember,
     nextTypeId: string
@@ -166,6 +201,13 @@ export default function RosterTab({
                 {typeInfo.label}
               </Text>
             </View>
+            {(member.role === 'admin' ||
+              member.can_manage_promotions ||
+              Boolean(typeInfo.canManagePromotions)) && (
+              <View style={styles.promoPermBadge}>
+                <Text style={styles.promoPermBadgeText}>PROMOTIONS</Text>
+              </View>
+            )}
             {isSelf && (
               <View style={styles.youTag}>
                 <Text style={styles.youTagText}>YOU</Text>
@@ -192,6 +234,28 @@ export default function RosterTab({
                 >
                   <Text style={styles.typeBtnText}>Type: {typeInfo.label} ▾</Text>
                 </AnimatedButton>
+                {member.role !== 'admin' && (
+                  <AnimatedButton
+                    elevated
+                    shadowOffset={2}
+                    style={[
+                      styles.promoBtn,
+                      member.can_manage_promotions && styles.promoBtnActive,
+                    ]}
+                    onPress={() => handleTogglePromotionPermission(member)}
+                  >
+                    <Text
+                      style={[
+                        styles.promoBtnText,
+                        member.can_manage_promotions && styles.promoBtnTextActive,
+                      ]}
+                    >
+                      {member.can_manage_promotions
+                        ? '✓ Promotion Perm'
+                        : '+ Promotion Perm'}
+                    </Text>
+                  </AnimatedButton>
+                )}
                 {!isSelf && (
                   <>
                     <AnimatedButton
@@ -254,6 +318,7 @@ export default function RosterTab({
                   Permissions: Events &amp; Attendance Requests
                   {typeCfg.canViewRoster ? ' • View Roster' : ''}
                   {typeCfg.canViewChain ? ' • View Chain of Command' : ''}
+                  {typeCfg.canManagePromotions ? ' • Promotion Permission' : ''}
                 </Text>
               </View>
               <View style={styles.countBadge}>
@@ -470,6 +535,20 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     letterSpacing: 0.4,
   },
+  promoPermBadge: {
+    backgroundColor: THEME.mossLight,
+    borderWidth: 1,
+    borderColor: THEME.moss,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 7,
+  },
+  promoPermBadgeText: {
+    fontSize: 9,
+    fontWeight: '900',
+    color: THEME.moss,
+    letterSpacing: 0.4,
+  },
   youTag: {
     backgroundColor: THEME.ochreLight,
     borderWidth: 1,
@@ -490,6 +569,20 @@ const styles = StyleSheet.create({
     borderRadius: 9,
   },
   typeBtnText: { fontSize: 12, fontWeight: '800', color: THEME.ink },
+  promoBtn: {
+    backgroundColor: THEME.surfaceMuted,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 9,
+  },
+  promoBtnActive: {
+    backgroundColor: THEME.mossLight,
+    borderColor: THEME.moss,
+  },
+  promoBtnText: { fontSize: 12, fontWeight: '800', color: THEME.ink },
+  promoBtnTextActive: { color: THEME.moss },
   roleBtn: {
     backgroundColor: THEME.surfaceMuted,
     borderWidth: 1,
