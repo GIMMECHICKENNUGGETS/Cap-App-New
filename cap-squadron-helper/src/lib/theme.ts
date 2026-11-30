@@ -1,52 +1,54 @@
 export const THEME = {
-  // Dark Civil Air Patrol Tactical Aerospace Surfaces
-  bg: '#08111F', // Deep CAP Night Aerospace Navy
-  bgSubtle: '#0D1A2E', // Dark Hangar Slate-Navy
-  surface: '#11223B', // CAP Command Card Navy
-  surfaceMuted: '#172E4D', // Elevated Tactical Panel
-  surfaceAccent: '#1E3A61', // Highlighted CAP Panel
+  // CAP eServices-Inspired Dark Portal Surfaces
+  navBar: '#0B111B', // eServices Top Command Bar (Deepest Charcoal-Navy)
+  subNavBar: '#121B29', // eServices Secondary Menu / Module Strip
+  bg: '#0E1520', // Clean Dark Slate Workspace Background
+  bgSubtle: '#131D2C', // Recessed Input / Table Row Background
+  surface: '#172233', // Clean Portal Card Surface
+  surfaceMuted: '#1E2C42', // Subtle Hover / Secondary Surface
+  surfaceAccent: '#233550', // Highlighted Active Surface
 
-  // High-contrast dark-mode text, crisp steel borders & blocky shadows
-  ink: '#F1F5FB', // Primary Crisp Insignia White-Silver
-  border: '#2B4870', // Tactical Steel-Navy Border
-  borderMuted: '#1F3656', // Subtle Panel Divider
-  shadow: '#030811', // Solid Deep Navy Block Shadow
+  // Crisp 1px Borders, High-Readability Text & Minimal Shadow
+  ink: '#F8FAFC', // High-Contrast Crisp White
+  border: '#2A3B54', // Clean eServices Structural Divider
+  borderMuted: '#202E44', // Subtle Row Divider
+  shadow: 'rgba(0, 0, 0, 0.35)',
 
   // Typography
-  text: '#F1F5FB',
-  textSecondary: '#A8BDD8',
-  textMuted: '#738EAE',
+  text: '#F8FAFC',
+  textSecondary: '#B6C4D6',
+  textMuted: '#7E91AA',
   textOnDark: '#FFFFFF',
 
-  // CAP-Inspired Insignia Color Scheme
-  // (Semantic token names preserved so all tabs/components pick up the Dark CAP palette)
-  olive: '#2364AA', // CAP Command Ultramarine / USAF Aerospace Blue
-  oliveDark: '#7EB6FF', // Bright Sky-Silver Highlight for headings/accents on dark cards
-  oliveLight: '#18375E', // Deep CAP Blue Tint Surface
+  // CAP eServices Functional Palette
+  // (Semantic token names preserved across tabs)
+  olive: '#1E5AA8', // CAP eServices Action Blue
+  oliveDark: '#7EB8FF', // Accessible Sky-Blue Link / Label Text on Dark
+  oliveLight: '#172E4F', // Subtle Blue Tint Surface
 
-  ochre: '#EAB308', // CAP Insignia / Command Gold
-  ochreDark: '#FDE047', // Bright Gold Text on dark pills
-  ochreLight: '#362C0D', // Dark Brass / Gold Tint Surface
+  ochre: '#D99B06', // CAP Command Gold Accent
+  ochreDark: '#FCD34D', // Crisp Gold Text on Dark
+  ochreLight: '#33270B', // Subtle Gold Tint Surface
 
-  terracotta: '#D72638', // CAP Propeller Crimson Red
-  terracottaDark: '#FF858F', // High-contrast Coral-Crimson text on dark badges
-  terracottaLight: '#3D1520', // Dark Crimson Tint Surface
+  terracotta: '#C82333', // CAP Alert Red
+  terracottaDark: '#FCA5A5', // Accessible Light Red Text
+  terracottaLight: '#3A151C', // Subtle Alert Tint Surface
 
-  slate: '#3891A6', // Avionics / Radar Cyan-Blue
-  slateDark: '#7CE0F4', // Bright Avionics Cyan Text
-  slateLight: '#123344', // Dark Radar Cyan Surface
+  slate: '#2E7D9B', // Operations / Info Cyan-Slate
+  slateDark: '#7DD3FC', // Crisp Info Text
+  slateLight: '#132D3D', // Subtle Info Surface
 
-  moss: '#22A06B', // Airfield / Ops Ready Green
-  mossLight: '#113529', // Dark Emerald Tint Surface
+  moss: '#1E8E5A', // Ready / Approved Green
+  mossLight: '#113024', // Subtle Green Tint Surface
 
-  // Unit Card Header Swatches (Dark Civil Air Patrol Squadron Headers)
+  // Clean eServices Unit Accent Bars
   unitSwatches: [
-    '#163B6E', // CAP Command Blue
-    '#7A1C28', // CAP Propeller Crimson
-    '#1A4B63', // Aerospace Operations Slate
-    '#243B6B', // Stratosphere Navy
-    '#174A3E', // Search & Rescue Pine
-    '#5E4314', // Command Gold-Bronze
+    '#1E5AA8', // CAP Blue
+    '#2563EB', // Operations Royal
+    '#0284C7', // Aerospace Sky
+    '#1E8E5A', // Search & Rescue Green
+    '#D99B06', // Command Gold
+    '#B91C1C', // Civil Air Patrol Red
   ],
 };
 

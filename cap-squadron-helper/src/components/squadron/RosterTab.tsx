@@ -4,6 +4,7 @@ import {
   Modal,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { AnimatedButton } from '@/components/AnimatedButton';
@@ -34,6 +35,7 @@ export default function RosterTab({
     null
   );
   const [typeModalMember, setTypeModalMember] = useState<SquadronMember | null>(null);
+  const [rosterSearch, setRosterSearch] = useState('');
 
   const memberTypes = useMemo(
     () => normalizeSquadronMemberTypes(squadron?.member_types),
@@ -62,8 +64,18 @@ export default function RosterTab({
     return { bg: THEME.mossLight, text: THEME.oliveDark };
   };
 
-  const admins = safeMembers.filter((m) => m.role === 'admin');
-  const nonAdmins = safeMembers.filter((m) => m.role !== 'admin');
+  const filteredSafeMembers = useMemo(() => {
+    const q = rosterSearch.trim().toLowerCase();
+    if (!q) return safeMembers;
+    return safeMembers.filter(
+      (m) =>
+        m.full_name.toLowerCase().includes(q) ||
+        (m.email || '').toLowerCase().includes(q)
+    );
+  }, [safeMembers, rosterSearch]);
+
+  const admins = filteredSafeMembers.filter((m) => m.role === 'admin');
+  const nonAdmins = filteredSafeMembers.filter((m) => m.role !== 'admin');
 
   const handleToggleRole = async (member: SquadronMember) => {
     const nextRole = member.role === 'admin' ? 'member' : 'admin';
@@ -288,6 +300,32 @@ export default function RosterTab({
 
   return (
     <View style={styles.container}>
+      <View style={styles.rosterToolbar}>
+        <View>
+          <Text style={styles.toolbarTitle}>Unit Personnel ({safeMembers.length})</Text>
+          <Text style={styles.toolbarSubtitle}>
+            Search squadron command, cadets, and senior members.
+          </Text>
+        </View>
+        <View style={styles.rosterSearchWrap}>
+          <TextInput
+            style={styles.rosterSearchInput}
+            value={rosterSearch}
+            onChangeText={setRosterSearch}
+            placeholder="Search by name, rank, or email..."
+            placeholderTextColor={THEME.textMuted}
+          />
+          {Boolean(rosterSearch) && (
+            <AnimatedButton
+              onPress={() => setRosterSearch('')}
+              style={styles.clearSearchBtn}
+            >
+              <Text style={styles.clearSearchText}>✕</Text>
+            </AnimatedButton>
+          )}
+        </View>
+      </View>
+
       <View style={styles.sectionCard}>
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Squadron Command / Admins</Text>
@@ -456,17 +494,58 @@ export default function RosterTab({
 
 const styles = StyleSheet.create({
   container: { width: '100%' },
+  rosterToolbar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginBottom: 14,
+  },
+  toolbarTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: THEME.ink,
+  },
+  toolbarSubtitle: {
+    fontSize: 13,
+    fontWeight: '400',
+    color: THEME.textSecondary,
+    marginTop: 2,
+  },
+  rosterSearchWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: THEME.surface,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    borderRadius: 4,
+    minWidth: 250,
+    paddingRight: 6,
+  },
+  rosterSearchInput: {
+    flex: 1,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    fontSize: 13,
+    color: THEME.ink,
+  },
+  clearSearchBtn: {
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+  },
+  clearSearchText: {
+    fontSize: 12,
+    color: THEME.textMuted,
+    fontWeight: '700',
+  },
   sectionCard: {
     backgroundColor: THEME.surface,
-    borderRadius: 6,
-    borderWidth: 2,
+    borderRadius: 4,
+    borderWidth: 1,
     borderColor: THEME.border,
-    padding: 18,
-    marginBottom: 18,
-    shadowColor: THEME.shadow,
-    shadowOffset: { width: 3, height: 3 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
+    padding: 16,
+    marginBottom: 16,
   },
   sectionHeader: {
     flexDirection: 'row',

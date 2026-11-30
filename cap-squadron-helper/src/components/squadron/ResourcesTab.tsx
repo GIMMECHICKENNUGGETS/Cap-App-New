@@ -41,7 +41,7 @@ const BUILTIN_CAP_QUICK_LINKS: Array<{
     category: 'Regulations',
     url: 'https://www.gocivilairpatrol.com/members/publications/indexes-regulations-and-manuals-1700',
     description:
-      'Authorized wear, insignia placement, and grooming standards for ABU, Blues, and Corporate uniforms.',
+      'Authorized wear, insignia placement, and grooming standards for Blues, OCPs, and PT uniforms.',
   },
   {
     title: 'CAPP 60-33 — Drill & Ceremonies',
@@ -460,17 +460,13 @@ const styles = StyleSheet.create({
   },
   resourceCard: {
     width: '100%',
-    maxWidth: 438,
+    maxWidth: 460,
     backgroundColor: THEME.surface,
-    borderRadius: 6,
-    borderWidth: 2,
+    borderRadius: 4,
+    borderWidth: 1,
     borderColor: THEME.border,
-    padding: 16,
+    padding: 15,
     justifyContent: 'space-between',
-    shadowColor: THEME.shadow,
-    shadowOffset: { width: 3, height: 3 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
   },
   cardTopRow: {
     flexDirection: 'row',

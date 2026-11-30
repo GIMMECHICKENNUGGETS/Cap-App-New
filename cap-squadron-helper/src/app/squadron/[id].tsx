@@ -26,6 +26,7 @@ import {
 } from '@/lib/capFormat';
 import {
   dispatchDevNotification,
+  copyJoinCode,
   getUserLastSeenAtAsync,
   setUserLastSeenAt,
 } from '@/lib/notifications';
@@ -483,6 +484,7 @@ export default function SquadronWorkspaceScreen() {
 
   const wingOrState = squadron.wing || squadron.state || '';
   const isChainTab = activeTab === 'chain' && canViewChain;
+  const joinCode = squadron.join_code || squadron.code || squadron.invite_code || '';
 
   const badgeLabel = isDevUser
     ? 'Dev Command'
@@ -492,94 +494,113 @@ export default function SquadronWorkspaceScreen() {
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
+      {/* eServices-Style Top Command Bar */}
       <View style={styles.topNavShell}>
-        <View style={styles.topNavInner}>
-          <AnimatedButton
-            elevated
-            shadowOffset={2}
-            onPress={() => router.replace('/')}
-            style={styles.menuBlockBtn}
-          >
-            <Text style={styles.menuBlockText}>← All Units</Text>
-          </AnimatedButton>
+        <View style={styles.topCommandBar}>
+          <View style={styles.topCommandInner}>
+            <View style={styles.topLeftGroup}>
+              <AnimatedButton
+                onPress={() => router.replace('/')}
+                style={styles.menuBlockBtn}
+              >
+                <Text style={styles.menuBlockText}>← Units</Text>
+              </AnimatedButton>
 
-          <CapEmblemLogo size={34} />
+              <CapEmblemLogo size={26} />
+              <View style={styles.brandDivider} />
 
-          <View style={styles.titleBlock}>
-            <Text style={styles.squadronTitle} numberOfLines={1}>
-              {squadron.name}
-            </Text>
-            <Text style={styles.squadronSubtitle} numberOfLines={1}>
-              {wingOrState ? `${wingOrState} • ` : ''}
-              {squadron.charter_number
-                ? `Charter ${squadron.charter_number}`
-                : 'Civil Air Patrol'}
-            </Text>
-          </View>
+              <View style={styles.titleBlock}>
+                <Text style={styles.squadronTitle} numberOfLines={1}>
+                  {squadron.name}
+                </Text>
+                <Text style={styles.squadronSubtitle} numberOfLines={1}>
+                  {wingOrState ? `${wingOrState} • ` : ''}
+                  {squadron.charter_number
+                    ? squadron.charter_number
+                    : 'Civil Air Patrol'}
+                </Text>
+              </View>
+            </View>
 
-          <View
-            style={[
-              styles.roleBadge,
-              isDevUser
-                ? styles.roleBadgeDev
-                : isAdmin
-                  ? styles.roleBadgeAdmin
-                  : undefined,
-            ]}
-          >
-            <Text
-              style={[
-                styles.roleBadgeText,
-                isDevUser
-                  ? styles.roleBadgeTextDev
-                  : isAdmin
-                    ? styles.roleBadgeTextAdmin
-                    : undefined,
-              ]}
-            >
-              {badgeLabel}
-            </Text>
+            <View style={styles.topRightGroup}>
+              {Boolean(joinCode) && (
+                <AnimatedButton
+                  onPress={() => copyJoinCode(joinCode)}
+                  style={styles.topCodeBtn}
+                >
+                  <Text style={styles.topCodeLabel}>CODE:</Text>
+                  <Text style={styles.topCodeValue}>{joinCode}</Text>
+                </AnimatedButton>
+              )}
+
+              <View
+                style={[
+                  styles.roleBadge,
+                  isDevUser
+                    ? styles.roleBadgeDev
+                    : isAdmin
+                      ? styles.roleBadgeAdmin
+                      : undefined,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.roleBadgeText,
+                    isDevUser
+                      ? styles.roleBadgeTextDev
+                      : isAdmin
+                        ? styles.roleBadgeTextAdmin
+                        : undefined,
+                  ]}
+                >
+                  {badgeLabel}
+                </Text>
+              </View>
+            </View>
           </View>
         </View>
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.tabStripContent}
-          style={styles.tabStrip}
-        >
-          {visibleTabs.map((tab) => {
-            const active = activeTab === tab.key;
-            const badgeCount =
-              tab.key === 'stream'
-                ? unreadStream
-                : tab.key === 'events'
-                  ? unreadEvents
-                  : tab.key === 'attendance'
-                    ? unreadAttendance
-                    : 0;
-            return (
-              <AnimatedButton
-                key={tab.key}
-                elevated={active}
-                shadowOffset={2}
-                onPress={() => handleSelectTab(tab.key)}
-                style={[styles.tabBlock, active && styles.tabBlockActive]}
-              >
-                <Text style={[styles.tabBlockText, active && styles.tabBlockTextActive]}>
-                  {tab.label}
-                </Text>
-                {badgeCount > 0 && (
-                  <View style={styles.badgeDot}>
-                    <Text style={styles.badgeDotText}>
-                      {badgeCount > 9 ? '9+' : badgeCount}
-                    </Text>
-                  </View>
-                )}
-              </AnimatedButton>
-            );
-          })}
-        </ScrollView>
+        {/* eServices-Style Blocky Secondary Menu Bar */}
+        <View style={styles.subNavStrip}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.tabStripContent}
+            style={styles.tabStrip}
+          >
+            {visibleTabs.map((tab) => {
+              const active = activeTab === tab.key;
+              const badgeCount =
+                tab.key === 'stream'
+                  ? unreadStream
+                  : tab.key === 'events'
+                    ? unreadEvents
+                    : tab.key === 'attendance'
+                      ? unreadAttendance
+                      : 0;
+              return (
+                <AnimatedButton
+                  key={tab.key}
+                  onPress={() => handleSelectTab(tab.key)}
+                  style={[styles.tabBlock, active && styles.tabBlockActive]}
+                >
+                  <Text
+                    style={[styles.tabBlockText, active && styles.tabBlockTextActive]}
+                  >
+                    {tab.label}
+                  </Text>
+                  {badgeCount > 0 && (
+                    <View style={styles.badgeDot}>
+                      <Text style={styles.badgeDotText}>
+                        {badgeCount > 9 ? '9+' : badgeCount}
+                      </Text>
+                    </View>
+                  )}
+                </AnimatedButton>
+              );
+            })}
+          </ScrollView>
+        </View>
       </View>
 
       {isChainTab ? (
@@ -692,11 +713,11 @@ const styles = StyleSheet.create({
     marginTop: 12,
     fontSize: 14,
     color: THEME.textSecondary,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   errorTitle: {
     fontSize: 20,
-    fontWeight: '900',
+    fontWeight: '800',
     color: THEME.ink,
     marginBottom: 6,
   },
@@ -708,116 +729,161 @@ const styles = StyleSheet.create({
   },
   backHomeBtn: {
     backgroundColor: THEME.olive,
-    borderWidth: 2,
-    borderColor: THEME.border,
-    paddingHorizontal: 20,
-    paddingVertical: 11,
-    borderRadius: 5,
+    borderWidth: 1,
+    borderColor: '#3B82F6',
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 3,
   },
-  backHomeBtnText: { color: THEME.textOnDark, fontSize: 14, fontWeight: '800' },
+  backHomeBtnText: { color: THEME.textOnDark, fontSize: 13, fontWeight: '700' },
   topNavShell: {
-    backgroundColor: THEME.surface,
-    borderBottomWidth: 2,
+    backgroundColor: THEME.navBar,
+    borderBottomWidth: 1,
     borderBottomColor: THEME.border,
   },
-  topNavInner: {
-    maxWidth: 1080,
+  topCommandBar: {
+    backgroundColor: THEME.navBar,
+    borderBottomWidth: 1,
+    borderBottomColor: THEME.borderMuted,
+  },
+  topCommandInner: {
+    maxWidth: 1180,
     width: '100%',
     alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
+    gap: 12,
     paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 10,
+    paddingVertical: 10,
+  },
+  topLeftGroup: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  topRightGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 0,
+  },
+  brandDivider: {
+    width: 1,
+    height: 22,
+    backgroundColor: THEME.border,
   },
   menuBlockBtn: {
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 5,
-    borderWidth: 2,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 3,
+    borderWidth: 1,
     borderColor: THEME.border,
-    backgroundColor: THEME.surfaceMuted,
+    backgroundColor: THEME.surface,
     flexShrink: 0,
   },
-  menuBlockText: { fontSize: 13, fontWeight: '800', color: THEME.ink },
+  menuBlockText: { fontSize: 12, fontWeight: '700', color: THEME.textSecondary },
   titleBlock: { flex: 1, minWidth: 0 },
   squadronTitle: {
-    fontSize: 19,
-    fontWeight: '900',
+    fontSize: 16,
+    fontWeight: '800',
     color: THEME.ink,
-    letterSpacing: -0.2,
+    letterSpacing: -0.1,
   },
   squadronSubtitle: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: THEME.ochreDark,
+    fontSize: 11,
+    fontWeight: '600',
+    color: THEME.textMuted,
     marginTop: 1,
   },
-  roleBadge: {
-    backgroundColor: THEME.surfaceMuted,
-    borderWidth: 2,
+  topCodeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: THEME.subNavBar,
+    borderWidth: 1,
     borderColor: THEME.border,
-    paddingHorizontal: 11,
+    paddingHorizontal: 9,
     paddingVertical: 5,
-    borderRadius: 4,
+    borderRadius: 3,
+  },
+  topCodeLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: THEME.textMuted,
+  },
+  topCodeValue: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: THEME.ink,
+    letterSpacing: 1.2,
+  },
+  roleBadge: {
+    backgroundColor: THEME.surface,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 3,
     flexShrink: 0,
   },
-  roleBadgeAdmin: { backgroundColor: THEME.oliveLight },
-  roleBadgeDev: { backgroundColor: THEME.ochre, borderColor: '#08111F' },
-  roleBadgeText: { fontSize: 12, fontWeight: '800', color: THEME.ink },
+  roleBadgeAdmin: { backgroundColor: THEME.oliveLight, borderColor: THEME.olive },
+  roleBadgeDev: { backgroundColor: THEME.ochreLight, borderColor: THEME.ochre },
+  roleBadgeText: { fontSize: 11, fontWeight: '700', color: THEME.textSecondary },
   roleBadgeTextAdmin: { color: THEME.oliveDark },
-  roleBadgeTextDev: { color: '#08111F', fontWeight: '900' },
-  tabStrip: { maxWidth: 1080, width: '100%', alignSelf: 'center' },
+  roleBadgeTextDev: { color: THEME.ochreDark, fontWeight: '800' },
+  subNavStrip: {
+    backgroundColor: THEME.subNavBar,
+  },
+  tabStrip: { maxWidth: 1180, width: '100%', alignSelf: 'center' },
   tabStripContent: {
     paddingHorizontal: 16,
-    paddingBottom: 10,
-    paddingTop: 4,
-    gap: 8,
+    gap: 2,
   },
   tabBlock: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingVertical: 8,
+    paddingVertical: 10,
     paddingHorizontal: 14,
-    borderRadius: 5,
-    borderWidth: 2,
-    borderColor: THEME.border,
-    backgroundColor: THEME.bgSubtle,
+    borderBottomWidth: 3,
+    borderBottomColor: 'transparent',
+    backgroundColor: 'transparent',
   },
   tabBlockActive: {
-    backgroundColor: THEME.olive,
-    borderColor: THEME.ochre,
+    backgroundColor: THEME.surface,
+    borderBottomColor: '#3B82F6',
   },
   tabBlockText: {
     fontSize: 13,
-    fontWeight: '800',
+    fontWeight: '600',
     color: THEME.textSecondary,
   },
   tabBlockTextActive: {
-    color: THEME.textOnDark,
+    color: THEME.ink,
+    fontWeight: '800',
   },
   badgeDot: {
     backgroundColor: THEME.terracotta,
-    borderRadius: 3,
-    minWidth: 20,
-    height: 19,
-    paddingHorizontal: 5,
+    borderRadius: 2,
+    minWidth: 18,
+    height: 17,
+    paddingHorizontal: 4,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  badgeDotText: { color: THEME.textOnDark, fontSize: 10, fontWeight: '900' },
+  badgeDotText: { color: THEME.textOnDark, fontSize: 10, fontWeight: '800' },
   lockedChainShell: {
     flex: 1,
     width: '100%',
-    maxWidth: 1160,
+    maxWidth: 1180,
     alignSelf: 'center',
-    padding: 12,
+    padding: 14,
     overflow: 'hidden',
   },
   workspaceScroll: { flex: 1 },
-  workspaceContent: { padding: 16, paddingBottom: 56 },
-  contentColumn: { maxWidth: 900, width: '100%', alignSelf: 'center' },
+  workspaceContent: { padding: 18, paddingBottom: 56 },
+  contentColumn: { maxWidth: 980, width: '100%', alignSelf: 'center' },
 });

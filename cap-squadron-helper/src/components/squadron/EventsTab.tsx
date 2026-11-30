@@ -21,6 +21,7 @@ import { showAppAlert } from '@/lib/notifications';
 import { supabase } from '@/lib/supabase';
 import { THEME } from '@/lib/theme';
 import { CalendarEvent, EventResponse, Squadron, SquadronMember } from '@/types/squadron';
+import { normalizeCadetUniform } from './StreamTab';
 
 interface EventsTabProps {
   squadronId: string;
@@ -640,7 +641,7 @@ export default function EventsTab({
               <Text style={styles.inputLabel}>Details / Uniform (Optional)</Text>
               <TextInput
                 style={[styles.textInput, { minHeight: 60 }]}
-                placeholder="e.g., ABU / Blues, bring hydration pack..."
+                placeholder="e.g., Uniform: OCPs / Blues / PT, bring hydration pack..."
                 placeholderTextColor={THEME.textMuted}
                 multiline
                 value={description}
@@ -1114,9 +1115,9 @@ export default function EventsTab({
       const autoApply = briefing?.autoApplySchedule !== false;
       if (autoApply && Array.isArray(schedule)) {
         const matched = schedule.find((e) => Number(e.week) === weekNum);
-        if (matched?.cadetUniform) return matched.cadetUniform;
+        if (matched?.cadetUniform) return normalizeCadetUniform(matched.cadetUniform);
       }
-      return briefing?.cadetUniform || 'ABU (Airman Battle Uniform)';
+      return normalizeCadetUniform(briefing?.cadetUniform);
     },
     [squadron?.next_meeting_briefing]
   );
@@ -1509,15 +1510,11 @@ const styles = StyleSheet.create({
   },
   calendarCard: {
     backgroundColor: THEME.surface,
-    borderWidth: 2,
+    borderWidth: 1,
     borderColor: THEME.border,
-    borderRadius: 6,
-    padding: 16,
+    borderRadius: 4,
+    padding: 15,
     marginBottom: 16,
-    shadowColor: THEME.shadow,
-    shadowOffset: { width: 3, height: 3 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
   },
   calendarTopBar: {
     flexDirection: 'row',
@@ -1757,15 +1754,11 @@ const styles = StyleSheet.create({
   },
   weeklyMeetingSummaryCard: {
     backgroundColor: THEME.surface,
-    borderWidth: 2,
+    borderWidth: 1,
     borderColor: THEME.ochre,
-    borderRadius: 6,
+    borderRadius: 4,
     padding: 14,
     marginBottom: 12,
-    shadowColor: THEME.shadow,
-    shadowOffset: { width: 3, height: 3 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
   },
   weeklyMeetingBadgeRow: {
     flexDirection: 'row',

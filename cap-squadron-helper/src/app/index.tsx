@@ -596,9 +596,10 @@ export default function HomeScreen() {
           <View style={styles.authLayout}>
             <View style={styles.authCard}>
               <View style={styles.authHeaderBand}>
-                <CapEmblemLogo size={54} />
+                <CapEmblemLogo size={38} />
+                <View style={styles.authHeaderDivider} />
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.authOverline}>CIVIL AIR PATROL • UNIT COMMAND</Text>
+                  <Text style={styles.authOverline}>CIVIL AIR PATROL • eSERVICES</Text>
                   <Text style={styles.authTitle}>Squadron Helper</Text>
                 </View>
               </View>
@@ -684,38 +685,51 @@ export default function HomeScreen() {
         user.user_metadata?.full_name || user.user_metadata?.name || user.email || 'Member'
       );
 
+  const [unitSearch, setUnitSearch] = useState('');
+
+  const filteredSquadrons = squadrons.filter((sq) => {
+    const q = unitSearch.trim().toLowerCase();
+    if (!q) return true;
+    const code = getSquadronJoinCode(sq).toLowerCase();
+    return (
+      sq.name.toLowerCase().includes(q) ||
+      (sq.charter_number || '').toLowerCase().includes(q) ||
+      (sq.wing || '').toLowerCase().includes(q) ||
+      code.includes(q)
+    );
+  });
+
   return (
     <SafeAreaView style={styles.homeScreen} edges={['top']}>
+      {/* eServices-Style Dark Blocky Top Menu Bar */}
       <View style={styles.appBar}>
         <View style={styles.appBarInner}>
           <View style={styles.appBarLeft}>
-            <CapEmblemLogo size={40} />
+            <CapEmblemLogo size={28} />
+            <View style={styles.brandDivider} />
             <View>
-              <Text style={styles.appBarTitle}>Squadron Helper</Text>
-              <Text style={styles.appBarTagline}>Civil Air Patrol • Unit Operations</Text>
+              <Text style={styles.appBarBrandSup}>CIVIL AIR PATROL</Text>
+              <Text style={styles.appBarTitle}>eServices • Squadron Helper</Text>
             </View>
           </View>
 
           <View style={styles.appBarRight}>
+            <Text style={styles.userBadgeText} numberOfLines={1}>
+              {displayUserName}
+            </Text>
             <AnimatedButton
-              elevated
-              shadowOffset={3}
               onPress={() => setJoinModalVisible(true)}
-              style={styles.secondaryBlockBtn}
+              style={styles.menuBarBtn}
             >
-              <Text style={styles.secondaryBlockBtnText}>+ Join Unit</Text>
+              <Text style={styles.menuBarBtnText}>Join Unit</Text>
             </AnimatedButton>
             <AnimatedButton
-              elevated
-              shadowOffset={3}
               onPress={() => setCreateModalVisible(true)}
-              style={styles.primaryBlockBtn}
+              style={styles.menuBarPrimaryBtn}
             >
-              <Text style={styles.primaryBlockBtnText}>+ Create Unit</Text>
+              <Text style={styles.menuBarPrimaryBtnText}>+ Create Unit</Text>
             </AnimatedButton>
             <AnimatedButton
-              elevated
-              shadowOffset={2}
               onPress={async () => {
                 await supabase.auth.signOut();
                 setUser(null);
@@ -723,82 +737,105 @@ export default function HomeScreen() {
               }}
               style={styles.signOutBtn}
             >
-              <Text style={styles.signOutText}>Sign out</Text>
+              <Text style={styles.signOutText}>Sign Out</Text>
             </AnimatedButton>
           </View>
         </View>
       </View>
 
+      {/* Secondary Sub-Menu Strip */}
+      <View style={styles.subMenuBar}>
+        <View style={styles.subMenuInner}>
+          <Text style={styles.subMenuBreadcrumb}>
+            Home / Unit Operations Directory
+          </Text>
+          {isDevUser && (
+            <View style={styles.devModeBadge}>
+              <Text style={styles.devModeBadgeText}>DEV COMMAND ACCESS</Text>
+            </View>
+          )}
+        </View>
+      </View>
+
       <ScrollView contentContainerStyle={styles.homeBody}>
         <View style={styles.homeContainer}>
-          <View style={styles.statusStrip}>
-            <View style={styles.statusStripLeft}>
-              <Text style={styles.welcomeLabel}>SIGNED IN AS</Text>
-              <Text style={styles.welcomeName}>{displayUserName}</Text>
-            </View>
-            {isDevUser && (
-              <View style={styles.devModeBadge}>
-                <Text style={styles.devModeBadgeText}>DEV ACCESS • ALL UNITS UNLOCKED</Text>
-              </View>
-            )}
-          </View>
-
           {loadingSquadrons ? (
             <View style={styles.centeredBox}>
               <ActivityIndicator size="large" color={THEME.olive} />
             </View>
           ) : squadrons.length === 0 ? (
             <View style={styles.emptyClassCard}>
-              <Text style={styles.emptyClassTitle}>No squadrons on your desk yet</Text>
+              <Text style={styles.emptyClassTitle}>No Assigned Units</Text>
               <Text style={styles.emptyClassSub}>
-                Have a 6-character code from your commander? Join an existing squadron, or
-                stand up a new unit in seconds.
+                Enter a 6-character unit join code from your squadron commander, or create
+                a new squadron workspace.
               </Text>
               <View style={styles.emptyActionRow}>
                 <AnimatedButton
-                  elevated
-                  shadowOffset={3}
                   onPress={() => setJoinModalVisible(true)}
-                  style={styles.primaryBlockBtn}
+                  style={styles.menuBarPrimaryBtn}
                 >
-                  <Text style={styles.primaryBlockBtnText}>Join with Code</Text>
+                  <Text style={styles.menuBarPrimaryBtnText}>Join with Code</Text>
                 </AnimatedButton>
                 <AnimatedButton
-                  elevated
-                  shadowOffset={3}
                   onPress={() => setCreateModalVisible(true)}
-                  style={styles.secondaryBlockBtn}
+                  style={styles.menuBarBtn}
                 >
-                  <Text style={styles.secondaryBlockBtnText}>Create Squadron</Text>
+                  <Text style={styles.menuBarBtnText}>Create Squadron</Text>
                 </AnimatedButton>
               </View>
             </View>
           ) : (
             <>
               <View style={styles.sectionHeaderRow}>
-                <Text style={styles.sectionHeading}>
-                  {isDevUser ? `All Squadrons (${squadrons.length})` : `Your Units (${squadrons.length})`}
-                </Text>
-                <Text style={styles.sectionHint}>Select a unit to open its workspace</Text>
+                <View>
+                  <Text style={styles.sectionHeading}>
+                    {isDevUser
+                      ? `All Units (${filteredSquadrons.length})`
+                      : `Assigned Units (${filteredSquadrons.length})`}
+                  </Text>
+                  <Text style={styles.sectionHint}>
+                    Select a unit below to open announcements, uniforms, events, and promotions.
+                  </Text>
+                </View>
+
+                {squadrons.length > 2 && (
+                  <View style={styles.unitSearchWrap}>
+                    <TextInput
+                      style={styles.unitSearchInput}
+                      value={unitSearch}
+                      onChangeText={setUnitSearch}
+                      placeholder="Filter by name, charter, or code..."
+                      placeholderTextColor={THEME.textMuted}
+                    />
+                    {Boolean(unitSearch) && (
+                      <AnimatedButton
+                        onPress={() => setUnitSearch('')}
+                        style={styles.clearSearchBtn}
+                      >
+                        <Text style={styles.clearSearchText}>✕</Text>
+                      </AnimatedButton>
+                    )}
+                  </View>
+                )}
               </View>
 
               <View style={styles.cardsGrid}>
-                {squadrons.map((sq, index) => {
-                  const bannerColor =
+                {filteredSquadrons.map((sq, index) => {
+                  const accentColor =
                     THEME.unitSwatches[index % THEME.unitSwatches.length];
                   const wingOrState = sq.wing || sq.state || 'Civil Air Patrol';
                   const joinCode = getSquadronJoinCode(sq);
                   return (
                     <AnimatedButton
                       key={sq.id}
-                      elevated
-                      shadowOffset={4}
                       onPress={() => router.push(`/squadron/${sq.id}`)}
                       style={styles.classCard}
                     >
                       <View
-                        style={[styles.classCardBanner, { backgroundColor: bannerColor }]}
-                      >
+                        style={[styles.cardTopStripe, { backgroundColor: accentColor }]}
+                      />
+                      <View style={styles.classCardBanner}>
                         <Text style={styles.classCardSub} numberOfLines={1}>
                           {wingOrState}
                           {sq.charter_number ? ` • ${sq.charter_number}` : ''}
@@ -810,25 +847,23 @@ export default function HomeScreen() {
                       <View style={styles.classCardBody}>
                         <View style={styles.codeRow}>
                           <View>
-                            <Text style={styles.classCardCodeLabel}>UNIT JOIN CODE</Text>
+                            <Text style={styles.classCardCodeLabel}>JOIN CODE</Text>
                             <Text style={styles.classCardCodeValue}>
                               {joinCode || 'NOT SET'}
                             </Text>
                           </View>
                           {Boolean(joinCode) && (
                             <AnimatedButton
-                              elevated
-                              shadowOffset={2}
                               onPress={(e) => handleCopyCardCode(e, joinCode)}
                               style={styles.copyChipBtn}
                             >
-                              <Text style={styles.copyChipText}>Copy Code</Text>
+                              <Text style={styles.copyChipText}>Copy</Text>
                             </AnimatedButton>
                           )}
                         </View>
                       </View>
                       <View style={styles.classCardFooter}>
-                        <Text style={styles.openUnitText}>Open Unit Workspace →</Text>
+                        <Text style={styles.openUnitText}>Open Unit →</Text>
                       </View>
                     </AnimatedButton>
                   );
@@ -980,7 +1015,7 @@ const styles = StyleSheet.create({
   },
   loadingText: {
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '600',
     color: THEME.textSecondary,
   },
   authScreen: {
@@ -994,79 +1029,63 @@ const styles = StyleSheet.create({
   },
   authLayout: {
     width: '100%',
-    maxWidth: 480,
+    maxWidth: 460,
     alignSelf: 'center',
   },
   authCard: {
     width: '100%',
     backgroundColor: THEME.surface,
-    borderRadius: 6,
-    borderWidth: 2,
+    borderRadius: 4,
+    borderWidth: 1,
     borderColor: THEME.border,
     overflow: 'hidden',
-    shadowColor: THEME.shadow,
-    shadowOffset: { width: 5, height: 5 },
-    shadowOpacity: 0.95,
-    shadowRadius: 0,
-    elevation: 5,
   },
   authHeaderBand: {
-    backgroundColor: '#122B52',
-    borderBottomWidth: 2,
+    backgroundColor: THEME.navBar,
+    borderBottomWidth: 1,
     borderBottomColor: THEME.border,
-    paddingHorizontal: 24,
-    paddingVertical: 20,
+    paddingHorizontal: 22,
+    paddingVertical: 18,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
   },
-  logoStamp: {
-    width: 52,
-    height: 52,
-    borderRadius: 5,
-    backgroundColor: THEME.ochre,
-    borderWidth: 2,
-    borderColor: '#08111F',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  logoStampText: {
-    color: '#08111F',
-    fontSize: 17,
-    fontWeight: '900',
-    letterSpacing: 1,
+  authHeaderDivider: {
+    width: 1,
+    height: 30,
+    backgroundColor: THEME.border,
   },
   authOverline: {
-    color: THEME.ochre,
-    fontSize: 11,
-    fontWeight: '900',
-    letterSpacing: 1.1,
+    color: THEME.textSecondary,
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 1,
     marginBottom: 2,
   },
   authTitle: {
-    fontSize: 26,
-    fontWeight: '900',
+    fontSize: 22,
+    fontWeight: '800',
     color: THEME.textOnDark,
-    letterSpacing: -0.3,
+    letterSpacing: -0.2,
   },
   authCardInner: {
-    padding: 26,
+    padding: 24,
   },
   authSubtitle: {
-    fontSize: 15,
+    fontSize: 14,
     color: THEME.textSecondary,
-    lineHeight: 22,
-    fontWeight: '500',
+    lineHeight: 21,
+    fontWeight: '400',
     marginBottom: 18,
   },
   featureCheckList: {
     backgroundColor: THEME.bgSubtle,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: THEME.border,
-    borderRadius: 5,
-    padding: 15,
-    gap: 10,
-    marginBottom: 22,
+    borderRadius: 4,
+    padding: 14,
+    gap: 9,
+    marginBottom: 20,
   },
   featureCheckRow: {
     flexDirection: 'row',
@@ -1074,37 +1093,37 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   featureDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 3,
+    width: 7,
+    height: 7,
+    borderRadius: 1,
   },
   featureCheckText: {
     flex: 1,
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '600',
     color: THEME.ink,
   },
   authErrorBox: {
     width: '100%',
     backgroundColor: THEME.terracottaLight,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: THEME.terracotta,
-    borderRadius: 5,
-    padding: 12,
+    borderRadius: 4,
+    padding: 11,
     marginBottom: 16,
   },
   authErrorText: {
     fontSize: 13,
     color: THEME.terracottaDark,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   googleSignInBtn: {
     width: '100%',
     backgroundColor: THEME.olive,
-    borderWidth: 2,
-    borderColor: THEME.border,
-    borderRadius: 5,
-    paddingVertical: 14,
+    borderWidth: 1,
+    borderColor: '#3B82F6',
+    borderRadius: 4,
+    paddingVertical: 12,
     paddingHorizontal: 18,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1113,32 +1132,31 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 12,
+    gap: 10,
   },
   googleIconSquare: {
-    width: 26,
-    height: 26,
-    borderRadius: 4,
-    backgroundColor: '#F8FAFC',
+    width: 24,
+    height: 24,
+    borderRadius: 3,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
   googleGText: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '900',
-    color: '#122B52',
+    color: THEME.olive,
   },
   googleBtnText: {
-    fontSize: 16,
-    fontWeight: '800',
+    fontSize: 15,
+    fontWeight: '700',
     color: THEME.textOnDark,
-    letterSpacing: 0.2,
   },
   nativeHiddenPinInput: {
-    marginTop: 16,
-    borderWidth: 1.5,
+    marginTop: 14,
+    borderWidth: 1,
     borderColor: THEME.border,
-    borderRadius: 5,
+    borderRadius: 4,
     paddingHorizontal: 12,
     paddingVertical: 8,
     fontSize: 13,
@@ -1147,27 +1165,27 @@ const styles = StyleSheet.create({
   },
   inputGroup: { marginBottom: 14 },
   inputLabel: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: THEME.ink,
+    fontSize: 11,
+    fontWeight: '700',
+    color: THEME.textSecondary,
     textTransform: 'uppercase',
     letterSpacing: 0.5,
-    marginBottom: 6,
+    marginBottom: 5,
   },
   input: {
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: THEME.border,
-    borderRadius: 5,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    fontSize: 15,
-    fontWeight: '600',
+    borderRadius: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    fontWeight: '500',
     color: THEME.ink,
     backgroundColor: THEME.bgSubtle,
   },
   codeInput: {
     letterSpacing: 3,
-    fontWeight: '900',
+    fontWeight: '800',
     fontSize: 18,
     textAlign: 'center',
   },
@@ -1176,12 +1194,12 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.bg,
   },
   appBar: {
-    backgroundColor: THEME.surface,
-    borderBottomWidth: 2,
+    backgroundColor: THEME.navBar,
+    borderBottomWidth: 1,
     borderBottomColor: THEME.border,
   },
   appBarInner: {
-    maxWidth: 1140,
+    maxWidth: 1180,
     width: '100%',
     alignSelf: 'center',
     flexDirection: 'row',
@@ -1190,152 +1208,183 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 12,
     paddingHorizontal: 18,
-    paddingVertical: 14,
+    paddingVertical: 10,
   },
   appBarLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
   },
-  miniBrandBlock: {
-    backgroundColor: THEME.olive,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    borderRadius: 4,
+  brandDivider: {
+    width: 1,
+    height: 24,
+    backgroundColor: THEME.border,
   },
-  miniBrandText: {
-    color: THEME.textOnDark,
-    fontSize: 13,
-    fontWeight: '900',
-    letterSpacing: 0.8,
+  appBarBrandSup: {
+    fontSize: 9,
+    fontWeight: '700',
+    letterSpacing: 1,
+    color: THEME.textMuted,
   },
   appBarTitle: {
-    fontSize: 20,
-    fontWeight: '900',
+    fontSize: 16,
+    fontWeight: '800',
     color: THEME.ink,
-    letterSpacing: -0.2,
-  },
-  appBarTagline: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: THEME.ochreDark,
+    letterSpacing: -0.1,
   },
   appBarRight: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
   },
-  secondaryBlockBtn: {
-    borderWidth: 2,
+  userBadgeText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: THEME.textSecondary,
+    marginRight: 4,
+    maxWidth: 220,
+  },
+  menuBarBtn: {
+    borderWidth: 1,
     borderColor: THEME.border,
-    backgroundColor: THEME.surfaceMuted,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 5,
+    backgroundColor: THEME.surface,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 3,
   },
-  secondaryBlockBtnText: {
-    fontSize: 13,
-    fontWeight: '800',
+  menuBarBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
     color: THEME.ink,
+  },
+  menuBarPrimaryBtn: {
+    backgroundColor: THEME.olive,
+    borderWidth: 1,
+    borderColor: '#3B82F6',
+    paddingHorizontal: 13,
+    paddingVertical: 7,
+    borderRadius: 3,
+  },
+  menuBarPrimaryBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: THEME.textOnDark,
   },
   primaryBlockBtn: {
     backgroundColor: THEME.olive,
-    borderWidth: 2,
-    borderColor: THEME.border,
-    paddingHorizontal: 16,
-    paddingVertical: 9,
-    borderRadius: 5,
+    borderWidth: 1,
+    borderColor: '#3B82F6',
+    paddingHorizontal: 15,
+    paddingVertical: 8,
+    borderRadius: 3,
   },
   primaryBlockBtnText: {
     fontSize: 13,
-    fontWeight: '800',
+    fontWeight: '700',
     color: THEME.textOnDark,
   },
   signOutBtn: {
-    backgroundColor: THEME.terracottaLight,
-    borderWidth: 2,
-    borderColor: THEME.terracotta,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: 5,
+    backgroundColor: THEME.subNavBar,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 3,
   },
   signOutText: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: THEME.terracottaDark,
+    fontSize: 12,
+    fontWeight: '600',
+    color: THEME.textSecondary,
   },
-  homeBody: {
-    padding: 18,
-    paddingBottom: 56,
+  subMenuBar: {
+    backgroundColor: THEME.subNavBar,
+    borderBottomWidth: 1,
+    borderBottomColor: THEME.border,
   },
-  homeContainer: {
-    maxWidth: 1140,
+  subMenuInner: {
+    maxWidth: 1180,
     width: '100%',
     alignSelf: 'center',
-  },
-  statusStrip: {
-    backgroundColor: THEME.surface,
-    borderWidth: 2,
-    borderColor: THEME.border,
-    borderRadius: 6,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    marginBottom: 20,
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
-  },
-  statusStripLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
+    paddingHorizontal: 18,
+    paddingVertical: 8,
     gap: 8,
   },
-  welcomeLabel: {
-    fontSize: 11,
-    fontWeight: '900',
-    letterSpacing: 0.8,
-    color: THEME.textMuted,
-  },
-  welcomeName: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: THEME.ink,
+  subMenuBreadcrumb: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: THEME.textSecondary,
   },
   devModeBadge: {
     backgroundColor: THEME.ochreLight,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: THEME.ochre,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 3,
   },
   devModeBadgeText: {
-    fontSize: 11,
-    fontWeight: '900',
+    fontSize: 10,
+    fontWeight: '800',
     color: THEME.ochreDark,
-    letterSpacing: 0.6,
+    letterSpacing: 0.5,
+  },
+  homeBody: {
+    padding: 20,
+    paddingBottom: 56,
+  },
+  homeContainer: {
+    maxWidth: 1180,
+    width: '100%',
+    alignSelf: 'center',
   },
   sectionHeaderRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
-    alignItems: 'baseline',
-    marginBottom: 14,
-    gap: 8,
+    alignItems: 'center',
+    marginBottom: 16,
+    gap: 12,
   },
   sectionHeading: {
     fontSize: 18,
-    fontWeight: '900',
+    fontWeight: '800',
     color: THEME.ink,
   },
   sectionHint: {
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: '400',
+    color: THEME.textSecondary,
+    marginTop: 2,
+  },
+  unitSearchWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: THEME.bgSubtle,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    borderRadius: 4,
+    minWidth: 250,
+    paddingRight: 6,
+  },
+  unitSearchInput: {
+    flex: 1,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    fontSize: 13,
+    color: THEME.ink,
+  },
+  clearSearchBtn: {
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+  },
+  clearSearchText: {
+    fontSize: 12,
     color: THEME.textMuted,
+    fontWeight: '700',
   },
   centeredBox: {
     paddingVertical: 48,
@@ -1343,21 +1392,17 @@ const styles = StyleSheet.create({
   },
   emptyClassCard: {
     backgroundColor: THEME.surface,
-    borderRadius: 6,
-    borderWidth: 2,
+    borderRadius: 4,
+    borderWidth: 1,
     borderColor: THEME.border,
     padding: 36,
     alignItems: 'center',
-    shadowColor: THEME.shadow,
-    shadowOffset: { width: 4, height: 4 },
-    shadowOpacity: 0.95,
-    shadowRadius: 0,
   },
   emptyClassTitle: {
-    fontSize: 20,
-    fontWeight: '900',
+    fontSize: 18,
+    fontWeight: '800',
     color: THEME.ink,
-    marginBottom: 8,
+    marginBottom: 6,
   },
   emptyClassSub: {
     fontSize: 14,
@@ -1365,53 +1410,57 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     maxWidth: 440,
     lineHeight: 21,
-    marginBottom: 22,
+    marginBottom: 20,
   },
   emptyActionRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 12,
+    gap: 10,
     justifyContent: 'center',
   },
   cardsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 20,
+    gap: 16,
   },
   classCard: {
     width: '100%',
-    maxWidth: 356,
+    maxWidth: 372,
     backgroundColor: THEME.surface,
-    borderRadius: 6,
-    borderWidth: 2,
+    borderRadius: 4,
+    borderWidth: 1,
     borderColor: THEME.border,
     overflow: 'hidden',
   },
+  cardTopStripe: {
+    height: 4,
+    width: '100%',
+  },
   classCardBanner: {
-    padding: 18,
-    minHeight: 104,
-    justifyContent: 'space-between',
-    borderBottomWidth: 2,
-    borderBottomColor: THEME.border,
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: THEME.borderMuted,
   },
   classCardSub: {
-    color: THEME.ochreDark,
+    color: THEME.textMuted,
     fontSize: 11,
-    fontWeight: '900',
+    fontWeight: '700',
     textTransform: 'uppercase',
-    letterSpacing: 0.9,
-    marginBottom: 6,
+    letterSpacing: 0.6,
+    marginBottom: 4,
   },
   classCardTitle: {
-    color: THEME.textOnDark,
-    fontSize: 20,
-    fontWeight: '900',
-    lineHeight: 25,
+    color: THEME.ink,
+    fontSize: 17,
+    fontWeight: '800',
+    lineHeight: 22,
   },
   classCardBody: {
-    padding: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
     backgroundColor: THEME.surface,
-    justifyContent: 'center',
   },
   codeRow: {
     flexDirection: 'row',
@@ -1421,47 +1470,47 @@ const styles = StyleSheet.create({
   },
   classCardCodeLabel: {
     fontSize: 10,
-    fontWeight: '800',
+    fontWeight: '700',
     color: THEME.textMuted,
-    letterSpacing: 0.8,
+    letterSpacing: 0.6,
   },
   classCardCodeValue: {
-    fontSize: 17,
-    fontWeight: '900',
+    fontSize: 15,
+    fontWeight: '800',
     color: THEME.ink,
-    letterSpacing: 2,
+    letterSpacing: 1.8,
     marginTop: 2,
     fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }),
   },
   copyChipBtn: {
-    backgroundColor: THEME.ochreLight,
-    borderWidth: 1.5,
-    borderColor: THEME.ochre,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 4,
+    backgroundColor: THEME.surfaceMuted,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 3,
   },
   copyChipText: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: THEME.ochreDark,
+    fontSize: 11,
+    fontWeight: '700',
+    color: THEME.textSecondary,
   },
   classCardFooter: {
-    borderTopWidth: 1.5,
+    borderTopWidth: 1,
     borderTopColor: THEME.borderMuted,
     backgroundColor: THEME.bgSubtle,
     paddingHorizontal: 16,
-    paddingVertical: 11,
+    paddingVertical: 9,
     alignItems: 'flex-end',
   },
   openUnitText: {
-    fontSize: 13,
-    fontWeight: '800',
+    fontSize: 12,
+    fontWeight: '700',
     color: THEME.oliveDark,
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(3, 8, 17, 0.78)',
+    backgroundColor: 'rgba(5, 9, 16, 0.78)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 18,
@@ -1470,60 +1519,56 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 440,
     backgroundColor: THEME.surface,
-    borderRadius: 6,
-    borderWidth: 2,
+    borderRadius: 4,
+    borderWidth: 1,
     borderColor: THEME.border,
-    padding: 24,
-    shadowColor: THEME.shadow,
-    shadowOffset: { width: 5, height: 5 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
+    padding: 22,
   },
   modalTitle: {
-    fontSize: 20,
-    fontWeight: '900',
+    fontSize: 18,
+    fontWeight: '800',
     color: THEME.ink,
     marginBottom: 6,
   },
   modalSub: {
-    fontSize: 14,
+    fontSize: 13,
     color: THEME.textSecondary,
-    marginBottom: 18,
-    lineHeight: 20,
+    marginBottom: 16,
+    lineHeight: 19,
   },
   modalFooter: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: 10,
-    marginTop: 16,
+    gap: 8,
+    marginTop: 14,
   },
   builderLinkBtn: {
     marginRight: 'auto',
-    backgroundColor: THEME.slateLight,
-    borderWidth: 1.5,
+    backgroundColor: THEME.surfaceMuted,
+    borderWidth: 1,
     borderColor: THEME.border,
-    paddingVertical: 8,
-    paddingHorizontal: 11,
-    borderRadius: 4,
+    paddingVertical: 7,
+    paddingHorizontal: 10,
+    borderRadius: 3,
   },
   builderLinkText: {
     fontSize: 12,
-    fontWeight: '800',
-    color: THEME.slateDark,
+    fontWeight: '700',
+    color: THEME.oliveDark,
   },
   cancelBtn: {
     backgroundColor: THEME.surfaceMuted,
-    borderWidth: 2,
+    borderWidth: 1,
     borderColor: THEME.border,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 5,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: 3,
   },
   cancelBtnText: {
     fontSize: 13,
-    fontWeight: '800',
+    fontWeight: '700',
     color: THEME.ink,
   },
 });

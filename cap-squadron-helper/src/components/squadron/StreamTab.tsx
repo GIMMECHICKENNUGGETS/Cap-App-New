@@ -2,18 +2,18 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
+  Platform,
   ScrollView,
-  Switch,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   useWindowDimensions,
   View,
 } from 'react-native';
 import { AnimatedButton } from '@/components/AnimatedButton';
-import { CapEmblemLogo } from '@/components/CapEmblemLogo';
 import { isCadetOfficerNameOrRank } from '@/lib/capFormat';
-import { copyJoinCode, showAppAlert } from '@/lib/notifications';
+import { showAppAlert } from '@/lib/notifications';
 import { supabase } from '@/lib/supabase';
 import { DEV_USER_ID, THEME } from '@/lib/theme';
 import {
@@ -23,6 +23,7 @@ import {
   SquadronMember,
   StreamPost,
 } from '@/types/squadron';
+import * as Clipboard from 'expo-clipboard';
 
 interface StreamTabProps {
   squadron: Squadron;
@@ -48,44 +49,54 @@ const WEEKDAYS: Array<{ value: number; short: string; full: string }> = [
 
 const ORDINALS = ['1st', '2nd', '3rd', '4th', '5th'];
 
-const CADET_UNIFORM_PRESETS = [
-  'ABU (Airman Battle Uniform)',
-  'Class B Blues (Short Sleeve)',
-  'Class A Blues (Service Coat)',
-  'PT Gear (Athletic / Hydration)',
-  'Flight Suit (CWU-27/P)',
-];
+export type CanonicalUniform = 'Blues' | 'OCPs' | 'PT';
+export const CADET_UNIFORM_OPTIONS: readonly CanonicalUniform[] = ['Blues', 'OCPs', 'PT'];
+
+/**
+ * Normalizes any legacy or free-text uniform string strictly to 'Blues', 'OCPs', or 'PT'.
+ */
+export function normalizeCadetUniform(raw?: string | null): CanonicalUniform {
+  if (!raw) return 'OCPs';
+  const lower = raw.trim().toLowerCase();
+  if (lower.includes('blue') || lower.includes('class a') || lower.includes('class b')) {
+    return 'Blues';
+  }
+  if (lower.includes('pt') || lower.includes('athletic') || lower.includes('fitness')) {
+    return 'PT';
+  }
+  return 'OCPs';
+}
 
 const DEFAULT_RECURRING_SCHEDULE: MonthlyUniformEntry[] = [
   {
     week: 1,
     label: '1st Meeting of Month',
-    cadetUniform: 'Class B Blues (Short Sleeve)',
+    cadetUniform: 'Blues',
     focusTopic: 'Character Development & Open Ranks Inspection',
   },
   {
     week: 2,
     label: '2nd Meeting of Month',
-    cadetUniform: 'ABU (Airman Battle Uniform)',
-    focusTopic: 'Aerospace Education & STEM Lab',
+    cadetUniform: 'OCPs',
+    focusTopic: 'Aerospace Education & STEM',
   },
   {
     week: 3,
     label: '3rd Meeting of Month',
-    cadetUniform: 'ABU (Airman Battle Uniform)',
+    cadetUniform: 'OCPs',
     focusTopic: 'Leadership, Drill & Emergency Services',
   },
   {
     week: 4,
     label: '4th Meeting of Month',
-    cadetUniform: 'PT Gear (Athletic / Hydration)',
+    cadetUniform: 'PT',
     focusTopic: 'CPFT Fitness Testing & Safety Briefing',
   },
   {
     week: 5,
-    label: '5th Meeting of Month (5-Week Months)',
-    cadetUniform: 'ABU (Airman Battle Uniform)',
-    focusTopic: 'Moral Leadership / Fun / Squadron Activity',
+    label: '5th Meeting of Month',
+    cadetUniform: 'OCPs',
+    focusTopic: 'Squadron Training & Moral Leadership',
   },
 ];
 
@@ -101,27 +112,21 @@ const normalizeRecurringSchedule = (
     return {
       week: wk,
       label: found?.label?.trim() || fallback.label,
-      cadetUniform: found?.cadetUniform?.trim() || fallback.cadetUniform,
+      cadetUniform: normalizeCadetUniform(found?.cadetUniform || fallback.cadetUniform),
       focusTopic: found?.focusTopic ?? fallback.focusTopic,
     };
   });
 };
 
-/**
- * Computes the upcoming occurrence (today or next matching day of week) for `dayOfWeek` (0..6),
- * plus which occurrence of that weekday it is within its calendar month (1..5).
- */
 function getNextWeeklyMeetingInfo(dayOfWeek: number): {
   nextDate: Date;
   formattedDate: string;
-  weekOfMonthIndex: number; // 1..5
+  weekOfMonthIndex: number;
   monthName: string;
   monthMeetings: Array<{ weekIndex: number; dateStr: string; isNext: boolean }>;
 } {
   const safeDow =
-    typeof dayOfWeek === 'number' && dayOfWeek >= 0 && dayOfWeek <= 6
-      ? dayOfWeek
-      : 2; // Default Tuesday
+    typeof dayOfWeek === 'number' && dayOfWeek >= 0 && dayOfWeek <= 6 ? dayOfWeek : 2;
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const diff = (safeDow - today.getDay() + 7) % 7;
@@ -130,7 +135,7 @@ function getNextWeeklyMeetingInfo(dayOfWeek: number): {
 
   const weekOfMonthIndex = Math.min(5, Math.floor((nextDate.getDate() - 1) / 7) + 1);
   const formattedDate = nextDate.toLocaleDateString('en-US', {
-    weekday: 'long',
+    weekday: 'short',
     month: 'short',
     day: 'numeric',
     year: 'numeric',
@@ -140,7 +145,6 @@ function getNextWeeklyMeetingInfo(dayOfWeek: number): {
     year: 'numeric',
   });
 
-  // Compute all occurrences of `safeDow` in `nextDate`'s month
   const year = nextDate.getFullYear();
   const month = nextDate.getMonth();
   const daysInMonth = new Date(year, month + 1, 0).getDate();
@@ -175,6 +179,28 @@ function getNextWeeklyMeetingInfo(dayOfWeek: number): {
   };
 }
 
+function getUniformBadgeColors(u: CanonicalUniform) {
+  if (u === 'Blues') {
+    return {
+      bg: THEME.oliveLight,
+      border: '#3B82F6',
+      text: THEME.oliveDark,
+    };
+  }
+  if (u === 'PT') {
+    return {
+      bg: THEME.ochreLight,
+      border: THEME.ochre,
+      text: THEME.ochreDark,
+    };
+  }
+  return {
+    bg: THEME.mossLight,
+    border: THEME.moss,
+    text: '#6EE7B7',
+  };
+}
+
 export default function StreamTab({
   squadron,
   setSquadron,
@@ -191,6 +217,9 @@ export default function StreamTab({
   const [localPosts, setLocalPosts] = useState<StreamPost[]>([]);
   const [draft, setDraft] = useState('');
   const [selectedTag, setSelectedTag] = useState<string>('');
+  const [filterTag, setFilterTag] = useState<string>('');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [showFullMonthSchedule, setShowFullMonthSchedule] = useState<boolean>(false);
   const [loading, setLoading] = useState(!externalPosts);
   const [posting, setPosting] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -202,7 +231,7 @@ export default function StreamTab({
     rawBriefing.meetingDayOfWeek >= 0 &&
     rawBriefing.meetingDayOfWeek <= 6
       ? rawBriefing.meetingDayOfWeek
-      : 2; // Default Tuesday
+      : 2;
 
   const autoApplySchedule =
     typeof rawBriefing.autoApplySchedule === 'boolean'
@@ -223,9 +252,9 @@ export default function StreamTab({
     recurringSchedule.find((e) => e.week === weeklyComputed.weekOfMonthIndex) ||
     recurringSchedule[0];
 
-  const effectiveCadetUniform = autoApplySchedule
-    ? matchedRotationEntry.cadetUniform
-    : rawBriefing.cadetUniform || matchedRotationEntry.cadetUniform;
+  const effectiveCadetUniform: CanonicalUniform = autoApplySchedule
+    ? normalizeCadetUniform(matchedRotationEntry.cadetUniform)
+    : normalizeCadetUniform(rawBriefing.cadetUniform || matchedRotationEntry.cadetUniform);
 
   const effectiveFocusTopic = autoApplySchedule
     ? matchedRotationEntry.focusTopic ||
@@ -250,12 +279,9 @@ export default function StreamTab({
   const [draftLocation, setDraftLocation] = useState(meetingLocation);
   const [draftSafety, setDraftSafety] = useState(safetyNote);
   const [draftAutoApply, setDraftAutoApply] = useState<boolean>(autoApplySchedule);
-  const [draftOverrideUniform, setDraftOverrideUniform] = useState(
-    rawBriefing.cadetUniform || 'ABU (Airman Battle Uniform)'
-  );
-  const [draftOverrideTopic, setDraftOverrideTopic] = useState(
-    rawBriefing.focusTopic || 'Weekly Squadron Meeting'
-  );
+  const [draftOverrideUniform, setDraftOverrideUniform] =
+    useState<CanonicalUniform>(effectiveCadetUniform);
+  const [draftOverrideTopic, setDraftOverrideTopic] = useState(effectiveFocusTopic);
   const [scheduleDraft, setScheduleDraft] = useState<MonthlyUniformEntry[]>(() =>
     normalizeRecurringSchedule(rawBriefing.monthlyUniformSchedule)
   );
@@ -270,7 +296,6 @@ export default function StreamTab({
     [currentMember?.full_name]
   );
 
-  // Admins, Cadet Officers, Event Creators, and Dev Access can edit the weekly meeting day & cadet uniform schedule
   const canEditBriefing =
     isAdmin ||
     isDevUser ||
@@ -310,7 +335,7 @@ export default function StreamTab({
     setDraftSafety(safetyNote);
     setDraftAutoApply(autoApplySchedule);
     setDraftOverrideUniform(
-      rawBriefing.cadetUniform || matchedRotationEntry.cadetUniform
+      normalizeCadetUniform(rawBriefing.cadetUniform || matchedRotationEntry.cadetUniform)
     );
     setDraftOverrideTopic(
       rawBriefing.focusTopic ||
@@ -325,14 +350,40 @@ export default function StreamTab({
     setBriefModalVisible(true);
   };
 
-  const updateWeekField = (
-    weekNum: number,
-    field: 'cadetUniform' | 'focusTopic',
-    value: string
-  ) => {
+  const updateWeekUniform = (weekNum: number, uniform: CanonicalUniform) => {
     setScheduleDraft((prev) =>
-      prev.map((w) => (w.week === weekNum ? { ...w, [field]: value } : w))
+      prev.map((w) => (w.week === weekNum ? { ...w, cadetUniform: uniform } : w))
     );
+  };
+
+  const updateWeekTopic = (weekNum: number, topic: string) => {
+    setScheduleDraft((prev) =>
+      prev.map((w) => (w.week === weekNum ? { ...w, focusTopic: topic } : w))
+    );
+  };
+
+  const handleCopyBriefing = async () => {
+    const summary = [
+      `${squadron?.name || 'Squadron'} — Weekly Meeting Briefing`,
+      `Date: ${weeklyComputed.formattedDate} (${ORDINALS[weeklyComputed.weekOfMonthIndex - 1]} ${weekdayMeta.full})`,
+      `Time: ${meetingTime}`,
+      `Location: ${meetingLocation}`,
+      `Cadet Uniform: ${effectiveCadetUniform}`,
+      `Focus: ${effectiveFocusTopic}`,
+      safetyNote ? `Notes: ${safetyNote}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    try {
+      await Clipboard.setStringAsync(summary);
+      showAppAlert('Copied Briefing', 'Meeting & uniform briefing copied to clipboard.', 'success');
+    } catch {
+      if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
+        await navigator.clipboard.writeText(summary);
+        showAppAlert('Copied Briefing', 'Meeting & uniform briefing copied to clipboard.', 'success');
+      }
+    }
   };
 
   const handleSaveBriefing = async () => {
@@ -340,7 +391,7 @@ export default function StreamTab({
     const cleanedSchedule = scheduleDraft.map((item) => ({
       week: item.week,
       label: `${ORDINALS[item.week - 1]} Meeting of Month`,
-      cadetUniform: item.cadetUniform.trim() || 'ABU (Airman Battle Uniform)',
+      cadetUniform: normalizeCadetUniform(item.cadetUniform),
       focusTopic: (item.focusTopic || '').trim(),
     }));
     const activeWeekRule =
@@ -353,8 +404,8 @@ export default function StreamTab({
       location: draftLocation.trim() || 'Squadron Headquarters',
       autoApplySchedule: draftAutoApply,
       cadetUniform: draftAutoApply
-        ? activeWeekRule.cadetUniform
-        : draftOverrideUniform.trim() || activeWeekRule.cadetUniform,
+        ? normalizeCadetUniform(activeWeekRule.cadetUniform)
+        : draftOverrideUniform,
       focusTopic: draftAutoApply
         ? activeWeekRule.focusTopic || 'Weekly Squadron Meeting'
         : draftOverrideTopic.trim() || 'Weekly Squadron Meeting',
@@ -398,8 +449,8 @@ export default function StreamTab({
 
       setBriefModalVisible(false);
       showAppAlert(
-        'Meeting & Cadet UOD Saved',
-        'Weekly squadron meeting day and recurring Cadet Uniform schedule updated.',
+        'Schedule Saved',
+        'Weekly meeting day and Cadet Uniform schedule updated.',
         'success'
       );
     } catch (err: any) {
@@ -423,9 +474,9 @@ export default function StreamTab({
       if (error) throw error;
       setPosts((prev) => prev.filter((p) => p.id !== postId));
       setConfirmPost(null);
-      showAppAlert('Deleted', 'Stream message removed.', 'success');
+      showAppAlert('Deleted', 'Announcement removed.', 'success');
     } catch (err: any) {
-      showAppAlert('Error', err?.message || 'Failed to delete stream message.', 'error');
+      showAppAlert('Error', err?.message || 'Failed to delete announcement.', 'error');
     } finally {
       setDeletingId(null);
     }
@@ -459,15 +510,18 @@ export default function StreamTab({
     }
   };
 
-  const getAuthorInfo = (authorId: string) => {
-    if (authorId === DEV_USER_ID) {
-      return { name: 'Dev Command', isAdminAuthor: true };
-    }
-    const member = safeMembers.find((m) => m.user_id === authorId);
-    return member
-      ? { name: member.full_name, isAdminAuthor: member.role === 'admin' }
-      : { name: 'Squadron Member', isAdminAuthor: false };
-  };
+  const getAuthorInfo = useCallback(
+    (authorId: string) => {
+      if (authorId === DEV_USER_ID) {
+        return { name: 'Dev Command', isAdminAuthor: true };
+      }
+      const member = safeMembers.find((m) => m.user_id === authorId);
+      return member
+        ? { name: member.full_name, isAdminAuthor: member.role === 'admin' }
+        : { name: 'Squadron Member', isAdminAuthor: false };
+    },
+    [safeMembers]
+  );
 
   const formatTimestamp = (iso: string) => {
     try {
@@ -482,207 +536,305 @@ export default function StreamTab({
     }
   };
 
-  const bannerTitle = squadron?.name || 'Squadron Stream';
-  const charter = squadron?.charter_number || '';
-  const stateOrWing = squadron?.state?.trim() || squadron?.wing?.trim() || '';
-  const subtitleText =
-    stateOrWing && charter ? `${stateOrWing} • ${charter}` : charter || stateOrWing;
-  const joinCode = squadron?.join_code || squadron?.code || squadron?.invite_code || '';
-
   const ANNOUNCEMENT_TAGS = ['UOD', 'Safety', 'Ops / ES', 'Aerospace', 'Cadet Staff'];
   const selectedDraftDayMeta =
     WEEKDAYS.find((w) => w.value === draftDayOfWeek) || WEEKDAYS[2];
 
+  const filteredPosts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return posts.filter((p) => {
+      if (filterTag && !p.content.toLowerCase().includes(`[${filterTag.toLowerCase()}]`)) {
+        return false;
+      }
+      if (!q) return true;
+      const authorName = getAuthorInfo(p.author_id).name.toLowerCase();
+      return p.content.toLowerCase().includes(q) || authorName.includes(q);
+    });
+  }, [posts, filterTag, searchQuery, getAuthorInfo]);
+
+  const activeBadge = getUniformBadgeColors(effectiveCadetUniform);
+
   return (
     <View style={styles.container}>
-      <View style={styles.banner}>
-        <View style={styles.bannerTopRow}>
-          <CapEmblemLogo size={54} />
-          <View style={{ flex: 1, minWidth: 180 }}>
-            <Text style={styles.bannerOverline}>CIVIL AIR PATROL • SQUADRON COMMAND</Text>
-            <Text style={styles.bannerTitle}>{bannerTitle}</Text>
-            {Boolean(subtitleText) && (
-              <Text style={styles.bannerSubtitle}>{subtitleText}</Text>
-            )}
-          </View>
-          {Boolean(joinCode) && (
-            <AnimatedButton
-              elevated
-              shadowOffset={3}
-              onPress={() => copyJoinCode(joinCode)}
-              style={styles.bannerCodeBlock}
-            >
-              <Text style={styles.bannerCodeLabel}>UNIT CODE • COPY</Text>
-              <Text style={styles.bannerCodeValue}>{joinCode}</Text>
-            </AnimatedButton>
-          )}
-        </View>
-      </View>
-
-      {/* Weekly Recurring Squadron Meeting & Auto-Applied Cadet Uniform Board */}
-      <View style={styles.uodBoard}>
-        <View style={styles.uodHeaderRow}>
-          <View style={{ flex: 1, minWidth: 200 }}>
-            <View style={styles.uodOverlineRow}>
-              <Text style={styles.uodOverline}>
-                WEEKLY MEETING • EVERY {weekdayMeta.full.toUpperCase()}
-              </Text>
-              {autoApplySchedule && (
-                <View style={styles.autoSchedulePill}>
-                  <Text style={styles.autoSchedulePillText}>AUTO-APPLIED MONTHLY</Text>
-                </View>
-              )}
-            </View>
-            <Text style={styles.uodFocusTitle}>{effectiveFocusTopic}</Text>
-            <Text style={styles.uodScheduleMeta}>
-              Next: {weeklyComputed.formattedDate} (
-              {ORDINALS[weeklyComputed.weekOfMonthIndex - 1]} {weekdayMeta.full}) •{' '}
-              {meetingTime} • {meetingLocation}
+      {/* Clean eServices-Style Next Meeting & Cadet Uniform Panel */}
+      <View style={styles.panel}>
+        <View style={styles.panelHeaderBar}>
+          <View style={styles.panelHeaderLeft}>
+            <Text style={styles.panelHeaderTitle}>
+              NEXT WEEKLY MEETING • {weekdayMeta.full.toUpperCase()}S
             </Text>
-          </View>
-          {canEditBriefing && (
-            <AnimatedButton
-              elevated
-              shadowOffset={3}
-              onPress={openBriefingEditor}
-              style={styles.editBriefBtn}
-            >
-              <Text style={styles.editBriefBtnText}>Edit Meeting &amp; UOD</Text>
-            </AnimatedButton>
-          )}
-        </View>
-
-        <View style={styles.uodTile}>
-          <Text style={styles.uodTileLabel}>CADET UNIFORM OF THE DAY (UOD)</Text>
-          <Text style={styles.uodTileValue}>{effectiveCadetUniform}</Text>
-        </View>
-
-        {Boolean(safetyNote) && (
-          <View style={styles.safetyStrip}>
-            <Text style={styles.safetyLabel}>SAFETY / GEAR NOTE:</Text>
-            <Text style={styles.safetyText}>{safetyNote}</Text>
-          </View>
-        )}
-
-        {/* Current Month's Auto-Computed Weekly Cadet Uniform Rotation */}
-        <View style={styles.monthlySection}>
-          <View style={styles.monthlyHeaderRow}>
-            <Text style={styles.monthlyHeading}>
-              {weeklyComputed.monthName.toUpperCase()} • {weekdayMeta.full.toUpperCase()}{' '}
-              CADET UNIFORM SCHEDULE
-            </Text>
-            {isCadetOfficer && !isAdmin && (
-              <View style={styles.cadetOfficerBadge}>
-                <Text style={styles.cadetOfficerBadgeText}>CADET OFFICER EDIT ACCESS</Text>
+            {autoApplySchedule && (
+              <View style={styles.autoPill}>
+                <Text style={styles.autoPillText}>AUTO SCHEDULE</Text>
               </View>
             )}
           </View>
-          <View style={styles.monthlyGrid}>
-            {weeklyComputed.monthMeetings.map((mItem) => {
-              const rule =
-                recurringSchedule.find((r) => r.week === mItem.weekIndex) ||
-                recurringSchedule[0];
-              return (
-                <View
-                  key={`wk-${mItem.weekIndex}`}
-                  style={[
-                    styles.weekCard,
-                    mItem.isNext && styles.weekCardNextActive,
-                  ]}
-                >
-                  <View style={styles.weekCardHeader}>
-                    <Text
+
+          <View style={styles.panelHeaderActions}>
+            <AnimatedButton onPress={handleCopyBriefing} style={styles.headerSecondaryBtn}>
+              <Text style={styles.headerSecondaryBtnText}>Copy Briefing</Text>
+            </AnimatedButton>
+            {canEditBriefing && (
+              <AnimatedButton onPress={openBriefingEditor} style={styles.headerPrimaryBtn}>
+                <Text style={styles.headerPrimaryBtnText}>Edit Schedule</Text>
+              </AnimatedButton>
+            )}
+          </View>
+        </View>
+
+        <View style={styles.panelBody}>
+          <View style={styles.summaryGrid}>
+            <View style={styles.summaryInfoCol}>
+              <Text style={styles.focusHeadline}>{effectiveFocusTopic}</Text>
+              <View style={styles.metaRow}>
+                <Text style={styles.metaItem}>
+                  <Text style={styles.metaKey}>Date: </Text>
+                  {weeklyComputed.formattedDate} (
+                  {ORDINALS[weeklyComputed.weekOfMonthIndex - 1]} {weekdayMeta.short})
+                </Text>
+                <Text style={styles.metaDot}>•</Text>
+                <Text style={styles.metaItem}>
+                  <Text style={styles.metaKey}>Time: </Text>
+                  {meetingTime}
+                </Text>
+                <Text style={styles.metaDot}>•</Text>
+                <Text style={styles.metaItem}>
+                  <Text style={styles.metaKey}>Location: </Text>
+                  {meetingLocation}
+                </Text>
+              </View>
+
+              {Boolean(safetyNote) && (
+                <Text style={styles.noteLine}>
+                  <Text style={styles.metaKey}>Notes: </Text>
+                  {safetyNote}
+                </Text>
+              )}
+            </View>
+
+            {/* Crisp Cadet Uniform Status Box */}
+            <View
+              style={[
+                styles.uodStatusBox,
+                {
+                  backgroundColor: activeBadge.bg,
+                  borderColor: activeBadge.border,
+                },
+              ]}
+            >
+              <Text style={styles.uodBoxLabel}>CADET UOD</Text>
+              <Text style={[styles.uodBoxValue, { color: activeBadge.text }]}>
+                {effectiveCadetUniform}
+              </Text>
+            </View>
+          </View>
+
+          {/* Expandable Monthly Schedule Table (Keeps Default View Clean & Uncluttered) */}
+          <View style={styles.scheduleToggleStrip}>
+            <AnimatedButton
+              onPress={() => setShowFullMonthSchedule((v) => !v)}
+              style={styles.scheduleToggleBtn}
+            >
+              <Text style={styles.scheduleToggleText}>
+                {showFullMonthSchedule
+                  ? `▾ Hide ${weeklyComputed.monthName} Rotation`
+                  : `▸ View ${weeklyComputed.monthName} Uniform Schedule (${weeklyComputed.monthMeetings.length} Meetings)`}
+              </Text>
+            </AnimatedButton>
+          </View>
+
+          {showFullMonthSchedule && (
+            <View style={styles.monthTable}>
+              {weeklyComputed.monthMeetings.map((mItem, idx) => {
+                const rule =
+                  recurringSchedule.find((r) => r.week === mItem.weekIndex) ||
+                  recurringSchedule[0];
+                const uUniform = normalizeCadetUniform(rule.cadetUniform);
+                const uColors = getUniformBadgeColors(uUniform);
+                return (
+                  <View
+                    key={`wk-${mItem.weekIndex}`}
+                    style={[
+                      styles.monthTableRow,
+                      idx === weeklyComputed.monthMeetings.length - 1 && {
+                        borderBottomWidth: 0,
+                      },
+                      mItem.isNext && styles.monthTableRowActive,
+                    ]}
+                  >
+                    <View style={styles.monthTableDateCol}>
+                      <Text
+                        style={[
+                          styles.monthTableWeekText,
+                          mItem.isNext && { color: THEME.oliveDark },
+                        ]}
+                      >
+                        {ORDINALS[mItem.weekIndex - 1]} {weekdayMeta.short} • {mItem.dateStr}
+                        {mItem.isNext ? ' (Next)' : ''}
+                      </Text>
+                    </View>
+                    <View style={styles.monthTableTopicCol}>
+                      <Text style={styles.monthTableTopicText} numberOfLines={1}>
+                        {rule.focusTopic || 'Weekly Squadron Meeting'}
+                      </Text>
+                    </View>
+                    <View
                       style={[
-                        styles.weekBadgeText,
-                        mItem.isNext && styles.weekBadgeTextNext,
+                        styles.monthTableUodBadge,
+                        {
+                          backgroundColor: uColors.bg,
+                          borderColor: uColors.border,
+                        },
                       ]}
                     >
-                      {ORDINALS[mItem.weekIndex - 1].toUpperCase()} {weekdayMeta.short.toUpperCase()}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.weekDateText,
-                        mItem.isNext && styles.weekBadgeTextNext,
-                      ]}
-                    >
-                      {mItem.dateStr}
-                      {mItem.isNext ? ' • NEXT' : ''}
-                    </Text>
+                      <Text style={[styles.monthTableUodText, { color: uColors.text }]}>
+                        {uUniform}
+                      </Text>
+                    </View>
                   </View>
-                  <Text style={styles.weekCadetUod} numberOfLines={2}>
-                    {rule.cadetUniform}
+                );
+              })}
+            </View>
+          )}
+        </View>
+      </View>
+
+      {/* Post Announcement Composer */}
+      <View style={styles.panel}>
+        <View style={styles.panelHeaderBar}>
+          <Text style={styles.panelHeaderTitle}>POST UNIT ANNOUNCEMENT</Text>
+        </View>
+        <View style={styles.panelBody}>
+          <View style={styles.tagChipsRow}>
+            <Text style={styles.tagRowHint}>Category:</Text>
+            {ANNOUNCEMENT_TAGS.map((tag) => {
+              const active = selectedTag === tag;
+              return (
+                <AnimatedButton
+                  key={tag}
+                  onPress={() => setSelectedTag((prev) => (prev === tag ? '' : tag))}
+                  style={[styles.tagChip, active && styles.tagChipActive]}
+                >
+                  <Text style={[styles.tagChipText, active && styles.tagChipTextActive]}>
+                    {tag}
                   </Text>
-                  {Boolean(rule.focusTopic) && (
-                    <Text style={styles.weekFocusText} numberOfLines={2}>
-                      {rule.focusTopic}
-                    </Text>
-                  )}
-                </View>
+                </AnimatedButton>
               );
             })}
+          </View>
+
+          <TextInput
+            style={styles.composerInput}
+            placeholder="Share meeting updates, uniform reminders, safety notes, or ES alerts..."
+            placeholderTextColor={THEME.textMuted}
+            multiline
+            value={draft}
+            onChangeText={setDraft}
+          />
+          <View style={styles.composerFooter}>
+            <Text style={styles.composerHint}>
+              Visible to all members in this unit
+            </Text>
+            <AnimatedButton
+              style={styles.postButton}
+              onPress={handlePost}
+              disabled={!draft.trim() || posting}
+            >
+              {posting ? (
+                <ActivityIndicator size="small" color={THEME.textOnDark} />
+              ) : (
+                <Text style={styles.postButtonText}>Post Announcement</Text>
+              )}
+            </AnimatedButton>
           </View>
         </View>
       </View>
 
-      <View style={styles.composerCard}>
-        <Text style={styles.composerLabel}>POST ANNOUNCEMENT</Text>
-        <View style={styles.tagChipsRow}>
-          {ANNOUNCEMENT_TAGS.map((tag) => {
-            const active = selectedTag === tag;
-            return (
+      {/* Announcements Filter & Search QOL Bar */}
+      {posts.length > 0 && (
+        <View style={styles.streamFilterBar}>
+          <Text style={styles.streamSectionHeading}>
+            Announcements ({filteredPosts.length})
+          </Text>
+          <View style={styles.streamFilterControls}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.filterTagsInline}
+            >
               <AnimatedButton
-                key={tag}
-                onPress={() => setSelectedTag((prev) => (prev === tag ? '' : tag))}
-                style={[styles.tagChip, active && styles.tagChipActive]}
+                onPress={() => setFilterTag('')}
+                style={[styles.miniFilterBtn, !filterTag && styles.miniFilterBtnActive]}
               >
-                <Text style={[styles.tagChipText, active && styles.tagChipTextActive]}>
-                  #{tag}
+                <Text
+                  style={[
+                    styles.miniFilterText,
+                    !filterTag && styles.miniFilterTextActive,
+                  ]}
+                >
+                  All
                 </Text>
               </AnimatedButton>
-            );
-          })}
-        </View>
-        <TextInput
-          style={styles.composerInput}
-          placeholder="Write uniform reminders, flight notes, SAREX updates, or safety briefings..."
-          placeholderTextColor={THEME.textMuted}
-          multiline
-          value={draft}
-          onChangeText={setDraft}
-        />
-        <View style={styles.composerFooter}>
-          <Text style={styles.composerHint}>
-            Sends a live alert to active squadron members
-          </Text>
-          <AnimatedButton
-            elevated
-            shadowOffset={3}
-            style={styles.postButton}
-            onPress={handlePost}
-            disabled={!draft.trim() || posting}
-          >
-            {posting ? (
-              <ActivityIndicator size="small" color={THEME.textOnDark} />
-            ) : (
-              <Text style={styles.postButtonText}>Post to Stream</Text>
-            )}
-          </AnimatedButton>
-        </View>
-      </View>
+              {ANNOUNCEMENT_TAGS.map((t) => {
+                const active = filterTag === t;
+                return (
+                  <AnimatedButton
+                    key={`flt-${t}`}
+                    onPress={() => setFilterTag((prev) => (prev === t ? '' : t))}
+                    style={[styles.miniFilterBtn, active && styles.miniFilterBtnActive]}
+                  >
+                    <Text
+                      style={[
+                        styles.miniFilterText,
+                        active && styles.miniFilterTextActive,
+                      ]}
+                    >
+                      {t}
+                    </Text>
+                  </AnimatedButton>
+                );
+              })}
+            </ScrollView>
 
+            <View style={styles.searchBoxWrap}>
+              <TextInput
+                style={styles.searchInput}
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                placeholder="Search posts..."
+                placeholderTextColor={THEME.textMuted}
+              />
+              {Boolean(searchQuery) && (
+                <AnimatedButton
+                  onPress={() => setSearchQuery('')}
+                  style={styles.clearInputBtn}
+                >
+                  <Text style={styles.clearInputText}>✕</Text>
+                </AnimatedButton>
+              )}
+            </View>
+          </View>
+        </View>
+      )}
+
+      {/* Stream Posts Feed */}
       {loading ? (
         <View style={styles.centeredBox}>
-          <ActivityIndicator size="large" color={THEME.oliveDark} />
+          <ActivityIndicator size="large" color={THEME.olive} />
         </View>
-      ) : posts.length === 0 ? (
+      ) : filteredPosts.length === 0 ? (
         <View style={styles.emptyCard}>
-          <Text style={styles.emptyTitle}>No announcements posted yet</Text>
+          <Text style={styles.emptyTitle}>
+            {posts.length === 0 ? 'No Announcements Yet' : 'No Matching Announcements'}
+          </Text>
           <Text style={styles.emptySubtitle}>
-            Share weekly meeting notes, uniform of the day, or safety briefings above.
+            {posts.length === 0
+              ? 'Post unit announcements, uniform notes, or safety updates above.'
+              : 'Try clearing your search or category filter.'}
           </Text>
         </View>
       ) : (
-        posts.map((post) => {
+        filteredPosts.map((post) => {
           const author = getAuthorInfo(post.author_id);
           const canDelete = isAdmin || post.author_id === currentUserId;
           return (
@@ -700,7 +852,7 @@ export default function StreamTab({
                     </Text>
                     {author.isAdminAuthor && (
                       <View style={styles.adminTag}>
-                        <Text style={styles.adminTagText}>COMMAND</Text>
+                        <Text style={styles.adminTagText}>ADMIN</Text>
                       </View>
                     )}
                   </View>
@@ -708,8 +860,6 @@ export default function StreamTab({
                 </View>
                 {canDelete && (
                   <AnimatedButton
-                    elevated
-                    shadowOffset={2}
                     onPress={() => setConfirmPost(post)}
                     disabled={deletingId === post.id}
                     style={styles.deletePostBtn}
@@ -728,7 +878,7 @@ export default function StreamTab({
         })
       )}
 
-      {/* Weekly Meeting Day & Recurring Cadet Uniform Schedule Editor Modal */}
+      {/* Weekly Meeting Day & Cadet Uniform Schedule Editor Modal (Blues / OCPs / PT Only) */}
       <Modal
         animationType="fade"
         transparent
@@ -739,35 +889,27 @@ export default function StreamTab({
           <View
             style={[
               styles.modalCard,
-              { maxWidth: 580, maxHeight: Math.max(460, height * 0.88) },
+              { maxWidth: 560, maxHeight: Math.max(460, height * 0.88) },
             ]}
           >
-            <Text style={styles.modalTitle}>
-              Weekly Squadron Meeting &amp; Cadet Uniform Editor
-            </Text>
-            <Text style={styles.modalSubtitle}>
-              Choose your recurring weekly meeting day of the week and set the Cadet
-              Uniform schedule that automatically applies across every month.
-            </Text>
+            <View style={styles.modalHeaderBar}>
+              <Text style={styles.modalTitle}>Weekly Meeting &amp; Cadet Uniforms</Text>
+            </View>
 
             <ScrollView
+              style={styles.modalScrollBody}
               showsVerticalScrollIndicator
               keyboardShouldPersistTaps="handled"
               nestedScrollEnabled
             >
-              {/* Weekly Day of the Week Selector */}
               <View style={styles.fieldBlock}>
-                <Text style={styles.fieldLabel}>
-                  Weekly Meeting Day (Repeats Every Week)
-                </Text>
+                <Text style={styles.fieldLabel}>Weekly Meeting Day</Text>
                 <View style={styles.weekdaySelectorRow}>
                   {WEEKDAYS.map((wd) => {
                     const selected = draftDayOfWeek === wd.value;
                     return (
                       <AnimatedButton
                         key={wd.value}
-                        elevated={selected}
-                        shadowOffset={2}
                         onPress={() => setDraftDayOfWeek(wd.value)}
                         style={[
                           styles.weekdayBtn,
@@ -787,8 +929,7 @@ export default function StreamTab({
                   })}
                 </View>
                 <Text style={styles.helperSubText}>
-                  All regular squadron meetings occur weekly on{' '}
-                  {selectedDraftDayMeta.full}s.
+                  All regular squadron meetings repeat weekly on {selectedDraftDayMeta.full}s.
                 </Text>
               </View>
 
@@ -816,81 +957,75 @@ export default function StreamTab({
               </View>
 
               <View style={styles.fieldBlock}>
-                <Text style={styles.fieldLabel}>Safety / Equipment Note</Text>
+                <Text style={styles.fieldLabel}>Safety / Gear Note</Text>
                 <TextInput
                   style={styles.fieldInput}
                   value={draftSafety}
                   onChangeText={setDraftSafety}
-                  placeholder="Bring CAPID, hydration source, CAPF 161..."
+                  placeholder="Bring CAPID, hydration source, notebook..."
                   placeholderTextColor={THEME.textMuted}
                 />
               </View>
 
-              {/* Auto-Apply Monthly Cadet Schedule Switch */}
               <View style={styles.autoApplyCard}>
                 <View style={{ flex: 1, paddingRight: 12 }}>
                   <Text style={styles.autoApplyTitle}>
-                    Auto-Apply Cadet Uniform Schedule for All Months
+                    Auto-Apply Monthly Cadet Uniform Schedule
                   </Text>
                   <Text style={styles.autoApplyDesc}>
-                    Automatically sets each {selectedDraftDayMeta.full}&apos;s Cadet
-                    Uniform &amp; focus from the 1st–5th meeting pattern below every
-                    month. Turn off to set a one-week custom override.
+                    Automatically sets each {selectedDraftDayMeta.full}&apos;s uniform
+                    (Blues, OCPs, or PT) across every month. Turn off for a one-week
+                    override.
                   </Text>
                 </View>
                 <Switch
                   value={draftAutoApply}
                   onValueChange={setDraftAutoApply}
                   trackColor={{ false: THEME.surfaceMuted, true: THEME.olive }}
-                  thumbColor={draftAutoApply ? THEME.ochre : THEME.textSecondary}
+                  thumbColor="#FFFFFF"
                 />
               </View>
 
               {!draftAutoApply && (
                 <View style={styles.weekEditorCard}>
                   <Text style={styles.weekEditorTitle}>
-                    Single-Meeting Override (Next {selectedDraftDayMeta.full})
+                    One-Week Override (Next {selectedDraftDayMeta.full})
                   </Text>
                   <View style={styles.fieldBlock}>
-                    <Text style={styles.fieldLabel}>Override Cadet Uniform</Text>
-                    <TextInput
-                      style={styles.fieldInput}
-                      value={draftOverrideUniform}
-                      onChangeText={setDraftOverrideUniform}
-                      placeholder="ABU / Blues / PT Gear"
-                      placeholderTextColor={THEME.textMuted}
-                    />
-                    <View style={styles.presetWrap}>
-                      {CADET_UNIFORM_PRESETS.map((u) => (
-                        <AnimatedButton
-                          key={`ovr-${u}`}
-                          onPress={() => setDraftOverrideUniform(u)}
-                          style={[
-                            styles.presetChip,
-                            draftOverrideUniform === u && styles.presetChipActive,
-                          ]}
-                        >
-                          <Text
+                    <Text style={styles.fieldLabel}>Cadet Uniform</Text>
+                    <View style={styles.uniformSegmentedRow}>
+                      {CADET_UNIFORM_OPTIONS.map((u) => {
+                        const active = draftOverrideUniform === u;
+                        return (
+                          <AnimatedButton
+                            key={`ovr-${u}`}
+                            onPress={() => setDraftOverrideUniform(u)}
                             style={[
-                              styles.presetChipText,
-                              draftOverrideUniform === u &&
-                                styles.presetChipTextActive,
+                              styles.uniformSegBtn,
+                              active && styles.uniformSegBtnActive,
                             ]}
                           >
-                            {u}
-                          </Text>
-                        </AnimatedButton>
-                      ))}
+                            <Text
+                              style={[
+                                styles.uniformSegText,
+                                active && styles.uniformSegTextActive,
+                              ]}
+                            >
+                              {u}
+                            </Text>
+                          </AnimatedButton>
+                        );
+                      })}
                     </View>
                   </View>
 
-                  <View style={{ marginBottom: 4 }}>
-                    <Text style={styles.fieldLabel}>Override Training Focus</Text>
+                  <View>
+                    <Text style={styles.fieldLabel}>Training Focus</Text>
                     <TextInput
                       style={styles.fieldInput}
                       value={draftOverrideTopic}
                       onChangeText={setDraftOverrideTopic}
-                      placeholder="Special Inspection / Guest Speaker / FTX Prep"
+                      placeholder="Inspection / Aerospace / FTX Prep..."
                       placeholderTextColor={THEME.textMuted}
                     />
                   </View>
@@ -898,81 +1033,63 @@ export default function StreamTab({
               )}
 
               <Text style={styles.recurringSectionHeading}>
-                RECURRING MONTHLY CADET SCHEDULE (APPLIES EVERY MONTH)
+                MONTHLY ROTATION (APPLIES EVERY MONTH)
               </Text>
 
-              {scheduleDraft.map((entry) => (
-                <View key={entry.week} style={styles.weekEditorCard}>
-                  <Text style={styles.weekEditorTitle}>
-                    {ORDINALS[entry.week - 1]} {selectedDraftDayMeta.full} of Every
-                    Month
-                  </Text>
-
-                  <View style={styles.fieldBlock}>
-                    <Text style={styles.fieldLabel}>Cadet Uniform</Text>
-                    <TextInput
-                      style={styles.fieldInput}
-                      value={entry.cadetUniform}
-                      onChangeText={(val) =>
-                        updateWeekField(entry.week, 'cadetUniform', val)
-                      }
-                      placeholder="ABU / Blues / PT Gear"
-                      placeholderTextColor={THEME.textMuted}
-                    />
-                    <View style={styles.presetWrap}>
-                      {CADET_UNIFORM_PRESETS.map((u) => (
-                        <AnimatedButton
-                          key={`${entry.week}-c-${u}`}
-                          onPress={() =>
-                            updateWeekField(entry.week, 'cadetUniform', u)
-                          }
-                          style={[
-                            styles.presetChip,
-                            entry.cadetUniform === u && styles.presetChipActive,
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.presetChipText,
-                              entry.cadetUniform === u &&
-                                styles.presetChipTextActive,
-                            ]}
-                          >
-                            {u}
-                          </Text>
-                        </AnimatedButton>
-                      ))}
+              {scheduleDraft.map((entry) => {
+                const currentUniform = normalizeCadetUniform(entry.cadetUniform);
+                return (
+                  <View key={entry.week} style={styles.weekEditorCard}>
+                    <View style={styles.weekEditorTopRow}>
+                      <Text style={styles.weekEditorTitle}>
+                        {ORDINALS[entry.week - 1]} {selectedDraftDayMeta.full}
+                      </Text>
+                      <View style={styles.uniformSegmentedRow}>
+                        {CADET_UNIFORM_OPTIONS.map((u) => {
+                          const active = currentUniform === u;
+                          return (
+                            <AnimatedButton
+                              key={`${entry.week}-u-${u}`}
+                              onPress={() => updateWeekUniform(entry.week, u)}
+                              style={[
+                                styles.uniformSegBtnCompact,
+                                active && styles.uniformSegBtnActive,
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.uniformSegText,
+                                  active && styles.uniformSegTextActive,
+                                ]}
+                              >
+                                {u}
+                              </Text>
+                            </AnimatedButton>
+                          );
+                        })}
+                      </View>
                     </View>
-                  </View>
 
-                  <View style={{ marginBottom: 2 }}>
-                    <Text style={styles.fieldLabel}>Weekly Focus / Activity</Text>
                     <TextInput
                       style={styles.fieldInput}
                       value={entry.focusTopic || ''}
-                      onChangeText={(val) =>
-                        updateWeekField(entry.week, 'focusTopic', val)
-                      }
-                      placeholder="Character / Aerospace / Leadership & Drill / CPFT..."
+                      onChangeText={(val) => updateWeekTopic(entry.week, val)}
+                      placeholder="Weekly focus (e.g., Character, Aerospace, Drill, CPFT)..."
                       placeholderTextColor={THEME.textMuted}
                     />
                   </View>
-                </View>
-              ))}
+                );
+              })}
             </ScrollView>
 
             <View style={styles.modalFooter}>
               <AnimatedButton
-                elevated
-                shadowOffset={2}
                 onPress={() => setBriefModalVisible(false)}
                 style={styles.cancelBtn}
               >
                 <Text style={styles.cancelBtnText}>Cancel</Text>
               </AnimatedButton>
               <AnimatedButton
-                elevated
-                shadowOffset={3}
                 onPress={handleSaveBriefing}
                 disabled={savingBriefing}
                 style={styles.postButton}
@@ -980,7 +1097,7 @@ export default function StreamTab({
                 {savingBriefing ? (
                   <ActivityIndicator size="small" color={THEME.textOnDark} />
                 ) : (
-                  <Text style={styles.postButtonText}>Save Weekly Schedule</Text>
+                  <Text style={styles.postButtonText}>Save Schedule</Text>
                 )}
               </AnimatedButton>
             </View>
@@ -995,23 +1112,23 @@ export default function StreamTab({
         onRequestClose={() => setConfirmPost(null)}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Delete Stream Message</Text>
-            <Text style={styles.modalSubtitle}>
-              Are you sure you want to remove this announcement? This cannot be undone.
-            </Text>
+          <View style={[styles.modalCard, { maxWidth: 420 }]}>
+            <View style={styles.modalHeaderBar}>
+              <Text style={styles.modalTitle}>Delete Announcement</Text>
+            </View>
+            <View style={{ padding: 18 }}>
+              <Text style={styles.modalSubtitle}>
+                Are you sure you want to remove this announcement? This cannot be undone.
+              </Text>
+            </View>
             <View style={styles.modalFooter}>
               <AnimatedButton
-                elevated
-                shadowOffset={2}
                 onPress={() => setConfirmPost(null)}
                 style={styles.cancelBtn}
               >
                 <Text style={styles.cancelBtnText}>Cancel</Text>
               </AnimatedButton>
               <AnimatedButton
-                elevated
-                shadowOffset={3}
                 onPress={() => confirmPost && handleDeletePost(confirmPost.id)}
                 disabled={Boolean(deletingId)}
                 style={styles.confirmDeleteBtn}
@@ -1032,298 +1149,243 @@ export default function StreamTab({
 
 const styles = StyleSheet.create({
   container: { width: '100%' },
-  banner: {
-    backgroundColor: '#122B52',
-    borderRadius: 6,
-    borderWidth: 2,
-    borderColor: THEME.border,
-    padding: 18,
-    marginBottom: 14,
-    shadowColor: THEME.shadow,
-    shadowOffset: { width: 4, height: 4 },
-    shadowOpacity: 0.95,
-    shadowRadius: 0,
-  },
-  bannerTopRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 14,
-  },
-  bannerOverline: {
-    color: THEME.ochre,
-    fontSize: 11,
-    fontWeight: '900',
-    letterSpacing: 1.1,
-    marginBottom: 3,
-  },
-  bannerTitle: { color: THEME.textOnDark, fontSize: 22, fontWeight: '900' },
-  bannerSubtitle: {
-    color: THEME.textSecondary,
-    fontSize: 13,
-    fontWeight: '700',
-    marginTop: 3,
-  },
-  bannerCodeBlock: {
-    backgroundColor: THEME.ochre,
-    borderRadius: 5,
-    borderWidth: 2,
-    borderColor: '#0A1628',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    alignItems: 'center',
-  },
-  bannerCodeLabel: {
-    color: '#08111F',
-    fontSize: 9,
-    fontWeight: '900',
-    letterSpacing: 0.8,
-  },
-  bannerCodeValue: {
-    color: '#08111F',
-    fontSize: 18,
-    fontWeight: '900',
-    letterSpacing: 2.2,
-    marginTop: 2,
-  },
-  uodBoard: {
+  panel: {
     backgroundColor: THEME.surface,
-    borderRadius: 6,
-    borderWidth: 2,
+    borderRadius: 4,
+    borderWidth: 1,
     borderColor: THEME.border,
-    padding: 16,
     marginBottom: 16,
-    shadowColor: THEME.shadow,
-    shadowOffset: { width: 4, height: 4 },
-    shadowOpacity: 0.95,
-    shadowRadius: 0,
+    overflow: 'hidden',
   },
-  uodHeaderRow: {
+  panelHeaderBar: {
+    backgroundColor: THEME.subNavBar,
+    borderBottomWidth: 1,
+    borderBottomColor: THEME.border,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
     flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 10,
-    marginBottom: 12,
   },
-  uodOverlineRow: {
+  panelHeaderLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
     gap: 8,
-    marginBottom: 4,
   },
-  uodOverline: {
-    fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 0.9,
-    color: THEME.ochreDark,
+  panelHeaderTitle: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+    color: THEME.textSecondary,
   },
-  autoSchedulePill: {
+  autoPill: {
     backgroundColor: THEME.mossLight,
     borderWidth: 1,
     borderColor: THEME.moss,
-    paddingHorizontal: 7,
+    paddingHorizontal: 6,
     paddingVertical: 2,
-    borderRadius: 4,
+    borderRadius: 3,
   },
-  autoSchedulePillText: {
+  autoPillText: {
     fontSize: 9,
-    fontWeight: '900',
+    fontWeight: '800',
     color: '#6EE7B7',
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
   },
-  uodFocusTitle: {
-    fontSize: 17,
-    fontWeight: '900',
-    color: THEME.ink,
+  panelHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
-  uodScheduleMeta: {
-    fontSize: 12,
+  headerSecondaryBtn: {
+    backgroundColor: THEME.surface,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 3,
+  },
+  headerSecondaryBtnText: {
+    fontSize: 11,
     fontWeight: '700',
     color: THEME.textSecondary,
-    marginTop: 3,
   },
-  editBriefBtn: {
+  headerPrimaryBtn: {
     backgroundColor: THEME.olive,
-    borderWidth: 2,
-    borderColor: THEME.border,
-    paddingHorizontal: 13,
-    paddingVertical: 8,
-    borderRadius: 5,
+    borderWidth: 1,
+    borderColor: '#3B82F6',
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 3,
   },
-  editBriefBtnText: {
-    fontSize: 12,
-    fontWeight: '900',
+  headerPrimaryBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
     color: THEME.textOnDark,
   },
-  uodTile: {
-    backgroundColor: THEME.surfaceMuted,
-    borderRadius: 5,
-    borderWidth: 1.5,
-    borderColor: THEME.border,
-    padding: 12,
+  panelBody: {
+    padding: 16,
   },
-  uodTileLabel: {
-    fontSize: 10,
-    fontWeight: '900',
-    color: THEME.oliveDark,
-    letterSpacing: 0.7,
-    marginBottom: 4,
+  summaryGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 16,
   },
-  uodTileValue: {
-    fontSize: 15,
-    fontWeight: '900',
+  summaryInfoCol: {
+    flex: 1,
+    minWidth: 230,
+  },
+  focusHeadline: {
+    fontSize: 18,
+    fontWeight: '800',
     color: THEME.ink,
+    marginBottom: 6,
   },
-  safetyStrip: {
-    marginTop: 10,
-    backgroundColor: THEME.ochreLight,
-    borderRadius: 5,
-    borderWidth: 1.5,
-    borderColor: THEME.ochre,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+  metaRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
     gap: 6,
   },
-  safetyLabel: {
-    fontSize: 11,
-    fontWeight: '900',
-    color: THEME.ochreDark,
+  metaKey: {
+    color: THEME.textMuted,
+    fontWeight: '700',
   },
-  safetyText: {
+  metaItem: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: THEME.textSecondary,
+  },
+  metaDot: {
+    fontSize: 12,
+    color: THEME.textMuted,
+  },
+  noteLine: {
+    marginTop: 8,
+    fontSize: 13,
+    fontWeight: '500',
+    color: THEME.textSecondary,
+    lineHeight: 19,
+  },
+  uodStatusBox: {
+    minWidth: 136,
+    borderWidth: 1,
+    borderRadius: 4,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  uodBoxLabel: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+    color: THEME.textSecondary,
+    marginBottom: 3,
+  },
+  uodBoxValue: {
+    fontSize: 20,
+    fontWeight: '900',
+    letterSpacing: 0.3,
+  },
+  scheduleToggleStrip: {
+    marginTop: 14,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: THEME.borderMuted,
+  },
+  scheduleToggleBtn: {
+    alignSelf: 'flex-start',
+  },
+  scheduleToggleText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: THEME.oliveDark,
+  },
+  monthTable: {
+    marginTop: 10,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    borderRadius: 3,
+    backgroundColor: THEME.bgSubtle,
+    overflow: 'hidden',
+  },
+  monthTableRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderBottomWidth: 1,
+    borderBottomColor: THEME.borderMuted,
+  },
+  monthTableRowActive: {
+    backgroundColor: THEME.surfaceMuted,
+  },
+  monthTableDateCol: {
+    minWidth: 145,
+  },
+  monthTableWeekText: {
     fontSize: 12,
     fontWeight: '700',
     color: THEME.ink,
-    flexShrink: 1,
   },
-  monthlySection: {
-    marginTop: 14,
-    paddingTop: 12,
-    borderTopWidth: 1.5,
-    borderTopColor: THEME.borderMuted,
+  monthTableTopicCol: {
+    flex: 1,
+    minWidth: 150,
   },
-  monthlyHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 10,
-  },
-  monthlyHeading: {
-    fontSize: 11,
-    fontWeight: '900',
-    color: THEME.oliveDark,
-    letterSpacing: 0.7,
-  },
-  cadetOfficerBadge: {
-    backgroundColor: THEME.oliveLight,
-    borderWidth: 1.5,
-    borderColor: THEME.border,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 4,
-  },
-  cadetOfficerBadgeText: {
-    fontSize: 9,
-    fontWeight: '900',
-    color: THEME.oliveDark,
-    letterSpacing: 0.5,
-  },
-  monthlyGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  weekCard: {
-    flexGrow: 1,
-    flexBasis: 175,
-    minWidth: 165,
-    backgroundColor: THEME.bgSubtle,
-    borderWidth: 1.5,
-    borderColor: THEME.borderMuted,
-    borderRadius: 5,
-    padding: 10,
-  },
-  weekCardNextActive: {
-    borderColor: THEME.ochre,
-    backgroundColor: THEME.surfaceMuted,
-  },
-  weekCardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 5,
-  },
-  weekBadgeText: {
-    fontSize: 10,
-    fontWeight: '900',
-    color: THEME.oliveDark,
-    letterSpacing: 0.5,
-  },
-  weekBadgeTextNext: {
-    color: THEME.ochreDark,
-  },
-  weekDateText: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: THEME.textMuted,
-  },
-  weekCadetUod: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: THEME.ink,
-  },
-  weekFocusText: {
-    fontSize: 11,
-    fontWeight: '600',
+  monthTableTopicText: {
+    fontSize: 12,
+    fontWeight: '400',
     color: THEME.textSecondary,
-    marginTop: 4,
   },
-  composerCard: {
-    backgroundColor: THEME.surface,
-    borderRadius: 6,
-    borderWidth: 2,
-    borderColor: THEME.border,
-    padding: 16,
-    marginBottom: 18,
-    shadowColor: THEME.shadow,
-    shadowOffset: { width: 3, height: 3 },
-    shadowOpacity: 0.9,
-    shadowRadius: 0,
+  monthTableUodBadge: {
+    borderWidth: 1,
+    borderRadius: 3,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    minWidth: 62,
+    alignItems: 'center',
   },
-  composerLabel: {
+  monthTableUodText: {
     fontSize: 11,
-    fontWeight: '900',
-    color: THEME.oliveDark,
-    letterSpacing: 0.8,
-    marginBottom: 8,
+    fontWeight: '800',
   },
   tagChipsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
+    alignItems: 'center',
     gap: 6,
     marginBottom: 10,
   },
+  tagRowHint: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: THEME.textMuted,
+    marginRight: 2,
+  },
   tagChip: {
-    backgroundColor: THEME.surfaceMuted,
-    borderWidth: 1.5,
+    backgroundColor: THEME.bgSubtle,
+    borderWidth: 1,
     borderColor: THEME.border,
-    borderRadius: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 3,
   },
   tagChipActive: {
     backgroundColor: THEME.olive,
-    borderColor: THEME.oliveDark,
+    borderColor: '#3B82F6',
   },
   tagChipText: {
     fontSize: 11,
-    fontWeight: '800',
+    fontWeight: '700',
     color: THEME.textSecondary,
   },
   tagChipTextActive: {
@@ -1331,15 +1393,14 @@ const styles = StyleSheet.create({
   },
   composerInput: {
     minHeight: 74,
-    fontSize: 15,
-    fontWeight: '500',
-    color: THEME.ink,
-    backgroundColor: THEME.bgSubtle,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: THEME.border,
-    borderRadius: 5,
-    padding: 12,
+    borderRadius: 3,
+    padding: 11,
+    fontSize: 14,
+    color: THEME.ink,
     textAlignVertical: 'top',
+    backgroundColor: THEME.bgSubtle,
   },
   composerFooter: {
     flexDirection: 'row',
@@ -1347,112 +1408,219 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flexWrap: 'wrap',
     gap: 10,
-    marginTop: 12,
+    marginTop: 10,
   },
-  composerHint: { fontSize: 12, fontWeight: '600', color: THEME.textMuted, flex: 1 },
+  composerHint: { fontSize: 12, color: THEME.textMuted, fontWeight: '500' },
   postButton: {
     backgroundColor: THEME.olive,
-    borderWidth: 2,
-    borderColor: THEME.border,
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    borderRadius: 5,
+    borderWidth: 1,
+    borderColor: '#3B82F6',
+    paddingVertical: 8,
+    paddingHorizontal: 15,
+    borderRadius: 3,
+    alignItems: 'center',
   },
-  postButtonText: { color: THEME.textOnDark, fontWeight: '900', fontSize: 14 },
+  postButtonText: { color: THEME.textOnDark, fontSize: 13, fontWeight: '700' },
+  streamFilterBar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginBottom: 12,
+  },
+  streamSectionHeading: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: THEME.ink,
+  },
+  streamFilterControls: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+  },
+  filterTagsInline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  miniFilterBtn: {
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 3,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    backgroundColor: THEME.surface,
+  },
+  miniFilterBtnActive: {
+    backgroundColor: THEME.olive,
+    borderColor: '#3B82F6',
+  },
+  miniFilterText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: THEME.textSecondary,
+  },
+  miniFilterTextActive: {
+    color: THEME.textOnDark,
+    fontWeight: '700',
+  },
+  searchBoxWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: THEME.surface,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    borderRadius: 3,
+    minWidth: 180,
+    paddingRight: 4,
+  },
+  searchInput: {
+    flex: 1,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    fontSize: 12,
+    color: THEME.ink,
+  },
+  clearInputBtn: {
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+  },
+  clearInputText: {
+    fontSize: 11,
+    color: THEME.textMuted,
+    fontWeight: '700',
+  },
   centeredBox: { paddingVertical: 40, alignItems: 'center' },
   emptyCard: {
     backgroundColor: THEME.surface,
-    borderRadius: 6,
-    borderWidth: 2,
+    borderRadius: 4,
+    borderWidth: 1,
     borderColor: THEME.border,
     padding: 28,
     alignItems: 'center',
   },
-  emptyTitle: { fontSize: 16, fontWeight: '800', color: THEME.ink, marginBottom: 4 },
-  emptySubtitle: { fontSize: 13, color: THEME.textSecondary, textAlign: 'center' },
+  emptyTitle: { fontSize: 15, fontWeight: '700', color: THEME.ink, marginBottom: 4 },
+  emptySubtitle: {
+    fontSize: 13,
+    color: THEME.textSecondary,
+    textAlign: 'center',
+  },
   postCard: {
     backgroundColor: THEME.surface,
-    borderRadius: 6,
-    borderWidth: 2,
+    borderRadius: 4,
+    borderWidth: 1,
     borderColor: THEME.border,
-    padding: 16,
-    marginBottom: 14,
-    shadowColor: THEME.shadow,
-    shadowOffset: { width: 3, height: 3 },
-    shadowOpacity: 0.9,
-    shadowRadius: 0,
+    padding: 15,
+    marginBottom: 10,
   },
   postHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    marginBottom: 10,
+    gap: 10,
+    marginBottom: 9,
   },
   avatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 5,
-    backgroundColor: THEME.oliveLight,
-    borderWidth: 1.5,
+    width: 34,
+    height: 34,
+    borderRadius: 3,
+    backgroundColor: THEME.surfaceMuted,
+    borderWidth: 1,
     borderColor: THEME.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  avatarText: { color: THEME.oliveDark, fontSize: 16, fontWeight: '900' },
+  avatarText: { color: THEME.oliveDark, fontWeight: '800', fontSize: 14 },
   postMeta: { flex: 1 },
-  authorRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  authorName: { fontSize: 15, fontWeight: '800', color: THEME.ink },
+  authorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  authorName: { fontSize: 14, fontWeight: '700', color: THEME.ink },
   adminTag: {
-    backgroundColor: THEME.ochreLight,
+    backgroundColor: THEME.oliveLight,
     borderWidth: 1,
-    borderColor: THEME.ochre,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 4,
+    borderColor: THEME.border,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 2,
   },
-  adminTagText: { fontSize: 10, fontWeight: '900', color: THEME.ochreDark },
-  postDate: { fontSize: 12, fontWeight: '600', color: THEME.textMuted, marginTop: 2 },
+  adminTagText: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: THEME.oliveDark,
+    letterSpacing: 0.4,
+  },
+  postDate: { fontSize: 11, color: THEME.textMuted, marginTop: 1 },
   deletePostBtn: {
-    backgroundColor: THEME.terracottaLight,
-    borderWidth: 1.5,
-    borderColor: THEME.terracotta,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 5,
+    backgroundColor: THEME.surfaceMuted,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 3,
   },
-  deletePostBtnText: { fontSize: 11, fontWeight: '800', color: THEME.terracottaDark },
+  deletePostBtnText: { fontSize: 11, fontWeight: '600', color: THEME.terracottaDark },
   postContent: {
-    fontSize: 15,
-    lineHeight: 22,
+    fontSize: 14,
     color: THEME.ink,
-    fontWeight: '500',
+    lineHeight: 21,
+    fontWeight: '400',
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(3, 8, 17, 0.78)',
+    backgroundColor: 'rgba(5, 9, 16, 0.78)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 16,
   },
   modalCard: {
     width: '100%',
-    maxWidth: 440,
     backgroundColor: THEME.surface,
-    borderRadius: 6,
-    padding: 20,
-    borderWidth: 2,
+    borderRadius: 4,
+    borderWidth: 1,
     borderColor: THEME.border,
-    shadowColor: THEME.shadow,
-    shadowOffset: { width: 5, height: 5 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
+    overflow: 'hidden',
   },
-  modalTitle: { fontSize: 18, fontWeight: '900', color: THEME.ink, marginBottom: 4 },
+  modalHeaderBar: {
+    backgroundColor: THEME.navBar,
+    borderBottomWidth: 1,
+    borderBottomColor: THEME.border,
+    paddingHorizontal: 18,
+    paddingVertical: 13,
+  },
+  modalScrollBody: {
+    padding: 18,
+  },
+  modalTitle: { fontSize: 16, fontWeight: '800', color: THEME.ink },
   modalSubtitle: {
     fontSize: 13,
     color: THEME.textSecondary,
     lineHeight: 19,
+  },
+  fieldBlock: { marginBottom: 14 },
+  twoColFields: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
     marginBottom: 14,
+  },
+  fieldLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: THEME.textSecondary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: 5,
+  },
+  helperSubText: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: THEME.textMuted,
+    marginTop: 5,
   },
   weekdaySelectorRow: {
     flexDirection: 'row',
@@ -1460,147 +1628,153 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   weekdayBtn: {
-    flexGrow: 1,
-    minWidth: 58,
-    paddingVertical: 9,
-    paddingHorizontal: 10,
-    borderRadius: 5,
-    borderWidth: 2,
+    flex: 1,
+    minWidth: 44,
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+    borderRadius: 3,
+    borderWidth: 1,
     borderColor: THEME.border,
     backgroundColor: THEME.bgSubtle,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   weekdayBtnActive: {
     backgroundColor: THEME.olive,
-    borderColor: THEME.ochre,
+    borderColor: '#3B82F6',
   },
   weekdayBtnText: {
     fontSize: 12,
-    fontWeight: '900',
+    fontWeight: '700',
     color: THEME.textSecondary,
   },
   weekdayBtnTextActive: {
     color: THEME.textOnDark,
   },
-  helperSubText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: THEME.oliveDark,
-    marginTop: 6,
+  fieldInput: {
+    borderWidth: 1,
+    borderColor: THEME.border,
+    borderRadius: 3,
+    backgroundColor: THEME.bgSubtle,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    fontSize: 13,
+    fontWeight: '500',
+    color: THEME.ink,
   },
   autoApplyCard: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: THEME.surfaceMuted,
-    borderWidth: 1.5,
+    backgroundColor: THEME.bgSubtle,
+    borderWidth: 1,
     borderColor: THEME.border,
-    borderRadius: 5,
+    borderRadius: 3,
     padding: 12,
     marginBottom: 14,
   },
   autoApplyTitle: {
     fontSize: 13,
-    fontWeight: '900',
+    fontWeight: '700',
     color: THEME.ink,
-    marginBottom: 2,
   },
   autoApplyDesc: {
-    fontSize: 11,
-    fontWeight: '600',
+    fontSize: 12,
+    fontWeight: '400',
     color: THEME.textSecondary,
-    lineHeight: 16,
+    marginTop: 2,
+    lineHeight: 17,
   },
   recurringSectionHeading: {
     fontSize: 11,
-    fontWeight: '900',
-    color: THEME.ochreDark,
+    fontWeight: '800',
+    color: THEME.textMuted,
     letterSpacing: 0.7,
     marginBottom: 8,
+    marginTop: 2,
   },
   weekEditorCard: {
     backgroundColor: THEME.bgSubtle,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: THEME.border,
-    borderRadius: 5,
+    borderRadius: 3,
     padding: 12,
-    marginBottom: 12,
+    marginBottom: 10,
   },
-  weekEditorTitle: {
-    fontSize: 14,
-    fontWeight: '900',
-    color: THEME.oliveDark,
-    marginBottom: 8,
-  },
-  fieldBlock: { marginBottom: 12 },
-  twoColFields: { flexDirection: 'row', gap: 10, marginBottom: 12 },
-  fieldLabel: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: THEME.ink,
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
-    marginBottom: 5,
-  },
-  fieldInput: {
-    backgroundColor: THEME.surfaceMuted,
-    borderWidth: 1.5,
-    borderColor: THEME.border,
-    borderRadius: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    fontSize: 14,
-    fontWeight: '600',
-    color: THEME.ink,
-  },
-  presetWrap: {
+  weekEditorTopRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginBottom: 8,
+  },
+  weekEditorTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: THEME.ink,
+  },
+  uniformSegmentedRow: {
+    flexDirection: 'row',
     gap: 6,
-    marginTop: 7,
   },
-  presetChip: {
-    backgroundColor: THEME.surface,
-    borderWidth: 1.5,
+  uniformSegBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 3,
+    borderWidth: 1,
     borderColor: THEME.border,
-    borderRadius: 4,
-    paddingHorizontal: 9,
+    backgroundColor: THEME.surface,
+    alignItems: 'center',
+  },
+  uniformSegBtnCompact: {
     paddingVertical: 5,
+    paddingHorizontal: 12,
+    borderRadius: 3,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    backgroundColor: THEME.surface,
+    alignItems: 'center',
   },
-  presetChipActive: {
+  uniformSegBtnActive: {
     backgroundColor: THEME.olive,
-    borderColor: THEME.oliveDark,
+    borderColor: '#3B82F6',
   },
-  presetChipText: {
-    fontSize: 11,
-    fontWeight: '800',
+  uniformSegText: {
+    fontSize: 12,
+    fontWeight: '700',
     color: THEME.textSecondary,
   },
-  presetChipTextActive: {
+  uniformSegTextActive: {
     color: THEME.textOnDark,
   },
   modalFooter: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
-    gap: 10,
-    marginTop: 10,
+    gap: 8,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    borderTopWidth: 1,
+    borderTopColor: THEME.border,
+    backgroundColor: THEME.subNavBar,
   },
   cancelBtn: {
     backgroundColor: THEME.surfaceMuted,
-    paddingVertical: 9,
+    paddingVertical: 8,
     paddingHorizontal: 14,
-    borderRadius: 5,
-    borderWidth: 2,
+    borderRadius: 3,
+    borderWidth: 1,
     borderColor: THEME.border,
   },
-  cancelBtnText: { fontSize: 13, fontWeight: '800', color: THEME.ink },
+  cancelBtnText: { fontSize: 13, fontWeight: '700', color: THEME.ink },
   confirmDeleteBtn: {
     backgroundColor: THEME.terracotta,
-    borderWidth: 2,
-    borderColor: THEME.terracottaDark,
-    paddingVertical: 9,
+    borderWidth: 1,
+    borderColor: THEME.terracotta,
+    paddingVertical: 8,
     paddingHorizontal: 16,
-    borderRadius: 5,
+    borderRadius: 3,
   },
-  confirmDeleteBtnText: { color: THEME.textOnDark, fontSize: 13, fontWeight: '800' },
+  confirmDeleteBtnText: { color: THEME.textOnDark, fontSize: 13, fontWeight: '700' },
 });
