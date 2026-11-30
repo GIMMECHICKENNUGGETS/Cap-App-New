@@ -163,6 +163,32 @@ export default function ChainOfCommandTab({
     await persistNodes(nextNodes);
   };
 
+  const canAlignSubordinatesVertically = (nodeId: string) => {
+    const directChildren = nodes.filter((n) => n.parentId === nodeId);
+    if (directChildren.length <= 1) return false;
+    return directChildren.every(
+      (child) => !nodes.some((grandChild) => grandChild.parentId === child.id)
+    );
+  };
+
+  const handleToggleSubordinatesLayout = async (node: ChainNode) => {
+    const nextLayout: 'horizontal' | 'vertical' =
+      node.subordinatesLayout === 'vertical' ? 'horizontal' : 'vertical';
+
+    setNodes((prev) =>
+      prev.map((n) =>
+        n.id === node.id ? { ...n, subordinatesLayout: nextLayout } : n
+      )
+    );
+
+    if (isAdmin) {
+      const nextNodes = nodes.map((n) =>
+        n.id === node.id ? { ...n, subordinatesLayout: nextLayout } : n
+      );
+      await persistNodes(nextNodes);
+    }
+  };
+
   const getHolderDisplayName = (node: ChainNode) => {
     if (node.memberUserId) {
       const member = safeMembers.find((m) => m.user_id === node.memberUserId);
@@ -208,6 +234,9 @@ export default function ChainOfCommandTab({
 
   const renderTreeBranch = (node: ChainNode, depth = 0): React.ReactNode => {
     const children = nodes.filter((n) => n.parentId === node.id);
+    const canAlignVertically = canAlignSubordinatesVertically(node.id);
+    const isVerticalStack =
+      canAlignVertically && node.subordinatesLayout === 'vertical';
     const holderName = getHolderDisplayName(node);
     const isCommand = depth === 0;
     const isAssigned =
@@ -231,47 +260,79 @@ export default function ChainOfCommandTab({
             <Text style={[styles.nodeHolderName, !isAssigned && styles.nodeHolderVacant]}>
               {holderName}
             </Text>
-            {isAdmin && (
+            {(isAdmin || canAlignVertically) && (
               <View
                 style={styles.nodeActionRow}
                 onStartShouldSetResponder={() => true}
                 {...(Platform.OS === 'web' ? { onMouseDown: stopEventPropagation } : {})}
               >
-                <Pressable
-                  onPress={(e) => {
-                    stopEventPropagation(e);
-                    openAddModal(node.id);
-                  }}
-                  style={({ pressed }) => [
-                    styles.nodeMiniBtn,
-                    styles.nodeMiniAddBtn,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <Text style={styles.nodeMiniAddText}>+ Subordinate</Text>
-                </Pressable>
-                <Pressable
-                  onPress={(e) => {
-                    stopEventPropagation(e);
-                    openEditModal(node);
-                  }}
-                  style={({ pressed }) => [styles.nodeMiniBtn, pressed && styles.pressed]}
-                >
-                  <Text style={styles.nodeMiniBtnText}>Assign / Edit</Text>
-                </Pressable>
-                <Pressable
-                  onPress={(e) => {
-                    stopEventPropagation(e);
-                    handleRemoveNode(node.id);
-                  }}
-                  style={({ pressed }) => [
-                    styles.nodeMiniBtn,
-                    styles.nodeMiniDeleteBtn,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <Text style={styles.nodeMiniDeleteText}>Remove</Text>
-                </Pressable>
+                {canAlignVertically && (
+                  <Pressable
+                    onPress={(e) => {
+                      stopEventPropagation(e);
+                      void handleToggleSubordinatesLayout(node);
+                    }}
+                    style={({ pressed }) => [
+                      styles.nodeMiniBtn,
+                      isVerticalStack
+                        ? styles.nodeMiniLayoutActiveBtn
+                        : styles.nodeMiniLayoutBtn,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Text
+                      style={
+                        isVerticalStack
+                          ? styles.nodeMiniLayoutActiveText
+                          : styles.nodeMiniLayoutText
+                      }
+                    >
+                      {isVerticalStack ? '↔ Align Horizontally' : '↕ Align Vertically'}
+                    </Text>
+                  </Pressable>
+                )}
+                {isAdmin && (
+                  <>
+                    <Pressable
+                      onPress={(e) => {
+                        stopEventPropagation(e);
+                        openAddModal(node.id);
+                      }}
+                      style={({ pressed }) => [
+                        styles.nodeMiniBtn,
+                        styles.nodeMiniAddBtn,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <Text style={styles.nodeMiniAddText}>+ Subordinate</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={(e) => {
+                        stopEventPropagation(e);
+                        openEditModal(node);
+                      }}
+                      style={({ pressed }) => [
+                        styles.nodeMiniBtn,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <Text style={styles.nodeMiniBtnText}>Assign / Edit</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={(e) => {
+                        stopEventPropagation(e);
+                        handleRemoveNode(node.id);
+                      }}
+                      style={({ pressed }) => [
+                        styles.nodeMiniBtn,
+                        styles.nodeMiniDeleteBtn,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <Text style={styles.nodeMiniDeleteText}>Remove</Text>
+                    </Pressable>
+                  </>
+                )}
               </View>
             )}
           </View>
@@ -280,25 +341,40 @@ export default function ChainOfCommandTab({
         {children.length > 0 && (
           <View style={styles.childrenWrapper}>
             <View style={styles.parentDropLine} />
-            <View style={styles.childrenRow}>
-              {children.map((child, idx) => {
-                const isFirst = idx === 0;
-                const isLast = idx === children.length - 1;
-                const isSingle = children.length === 1;
-                return (
-                  <View key={child.id} style={styles.childSlot}>
-                    {!isSingle && (
-                      <View style={styles.busBarRow}>
-                        <View style={[styles.busLeftHalf, !isFirst && styles.busLineVisible]} />
-                        <View style={[styles.busRightHalf, !isLast && styles.busLineVisible]} />
-                      </View>
-                    )}
-                    <View style={styles.childDropLine} />
+            {isVerticalStack ? (
+              <View style={styles.childrenVerticalColumn}>
+                {children.map((child, idx) => (
+                  <View key={child.id} style={styles.verticalChildSlot}>
+                    {idx > 0 && <View style={styles.verticalConnectorLine} />}
                     {renderTreeBranch(child, depth + 1)}
                   </View>
-                );
-              })}
-            </View>
+                ))}
+              </View>
+            ) : (
+              <View style={styles.childrenRow}>
+                {children.map((child, idx) => {
+                  const isFirst = idx === 0;
+                  const isLast = idx === children.length - 1;
+                  const isSingle = children.length === 1;
+                  return (
+                    <View key={child.id} style={styles.childSlot}>
+                      {!isSingle && (
+                        <View style={styles.busBarRow}>
+                          <View
+                            style={[styles.busLeftHalf, !isFirst && styles.busLineVisible]}
+                          />
+                          <View
+                            style={[styles.busRightHalf, !isLast && styles.busLineVisible]}
+                          />
+                        </View>
+                      )}
+                      <View style={styles.childDropLine} />
+                      {renderTreeBranch(child, depth + 1)}
+                    </View>
+                  );
+                })}
+              </View>
+            )}
           </View>
         )}
       </View>
@@ -846,12 +922,35 @@ const styles = StyleSheet.create({
   },
   nodeMiniAddBtn: { backgroundColor: '#E8F0FE' },
   nodeMiniAddText: { fontSize: 11, fontWeight: '700', color: '#1967D2' },
+  nodeMiniLayoutBtn: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+  },
+  nodeMiniLayoutText: { fontSize: 11, fontWeight: '600', color: '#334155' },
+  nodeMiniLayoutActiveBtn: {
+    backgroundColor: '#EEF2FF',
+    borderWidth: 1,
+    borderColor: '#818CF8',
+  },
+  nodeMiniLayoutActiveText: { fontSize: 11, fontWeight: '700', color: '#4338CA' },
   nodeMiniBtnText: { fontSize: 11, fontWeight: '600', color: '#3C4043' },
   nodeMiniDeleteBtn: { backgroundColor: '#FCE8E6' },
   nodeMiniDeleteText: { fontSize: 11, fontWeight: '600', color: '#C5221F' },
   childrenWrapper: { alignItems: 'center' },
   parentDropLine: { width: 2, height: 22, backgroundColor: LINE_COLOR },
   childrenRow: { flexDirection: 'row', alignItems: 'flex-start' },
+  childrenVerticalColumn: {
+    flexDirection: 'column',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+  },
+  verticalChildSlot: { alignItems: 'center' },
+  verticalConnectorLine: {
+    width: 2,
+    height: 18,
+    backgroundColor: LINE_COLOR,
+  },
   childSlot: { alignItems: 'center', paddingHorizontal: 14 },
   busBarRow: {
     flexDirection: 'row',
