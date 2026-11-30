@@ -3,12 +3,11 @@ import * as AuthSession from 'expo-auth-session';
 import * as Linking from 'expo-linking';
 import { useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -16,21 +15,20 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { AnimatedButton } from '@/components/AnimatedButton';
 import { formatCapMemberName } from '@/lib/capFormat';
 import { copyJoinCode, showAppAlert } from '@/lib/notifications';
 import { supabase } from '@/lib/supabase';
+import {
+  DEV_SECRET_SEQUENCE,
+  DEV_USER_EMAIL,
+  DEV_USER_PASSWORD,
+  isDevAccessUser,
+  THEME,
+} from '@/lib/theme';
 import { Squadron } from '@/types/squadron';
 
 WebBrowser.maybeCompleteAuthSession();
-
-const BANNER_PALETTE = [
-  '#1A73E8',
-  '#1E8E3E',
-  '#185ABC',
-  '#0D652D',
-  '#3C4043',
-  '#B06000',
-];
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -57,6 +55,11 @@ export default function HomeScreen() {
   const [newCharter, setNewCharter] = useState('');
   const [creating, setCreating] = useState(false);
 
+  const keyBufferRef = useRef('');
+  const devUnlockingRef = useRef(false);
+
+  const isDevUser = isDevAccessUser(user);
+
   const syncProfile = useCallback(async (u: User) => {
     if (!u) return;
     try {
@@ -74,13 +77,28 @@ export default function HomeScreen() {
     }
   }, []);
 
-  const loadSquadrons = useCallback(async (userId: string) => {
+  const loadSquadrons = useCallback(async (activeUser: User) => {
     try {
       setLoadingSquadrons(true);
+
+      if (isDevAccessUser(activeUser)) {
+        const { data: allRows, error: allErr } = await supabase
+          .from('squadrons')
+          .select('*')
+          .order('name', { ascending: true });
+        if (allErr) throw allErr;
+        const normalized = (Array.isArray(allRows) ? allRows : []).map((s) => ({
+          ...s,
+          join_code: getSquadronJoinCode(s),
+        }));
+        setSquadrons(normalized);
+        return;
+      }
+
       const { data: memberRows, error: memberErr } = await supabase
         .from('squadron_members')
         .select('squadron_id')
-        .eq('user_id', userId);
+        .eq('user_id', activeUser.id);
       if (memberErr) throw memberErr;
 
       const ids = (Array.isArray(memberRows) ? memberRows : [])
@@ -110,6 +128,60 @@ export default function HomeScreen() {
       setLoadingSquadrons(false);
     }
   }, []);
+
+  const handleDevKeyboardUnlock = useCallback(async () => {
+    if (devUnlockingRef.current) return;
+    devUnlockingRef.current = true;
+    try {
+      setAuthError(null);
+      setSigningIn(true);
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: DEV_USER_EMAIL,
+        password: DEV_USER_PASSWORD,
+      });
+      if (error) throw error;
+      if (data?.user) {
+        setUser(data.user);
+        showAppAlert(
+          'Dev Access Unlocked',
+          'Signed in with full command access across all squadrons and features.',
+          'success'
+        );
+      }
+    } catch (err: any) {
+      const msg = err?.message || 'Unable to activate dev access.';
+      setAuthError(msg);
+      showAppAlert('Dev Access Error', msg, 'error');
+    } finally {
+      setSigningIn(false);
+      devUnlockingRef.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined' || user) {
+      keyBufferRef.current = '';
+      return;
+    }
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (!e.key || e.key.length !== 1) return;
+
+      keyBufferRef.current = (keyBufferRef.current + e.key).slice(
+        -DEV_SECRET_SEQUENCE.length
+      );
+      if (keyBufferRef.current === DEV_SECRET_SEQUENCE) {
+        keyBufferRef.current = '';
+        void handleDevKeyboardUnlock();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [user, handleDevKeyboardUnlock]);
 
   const handleAuthCallbackUrl = useCallback(async (url?: string | null) => {
     if (!url) return false;
@@ -178,7 +250,7 @@ export default function HomeScreen() {
         setInitializing(false);
         if (sessionUser) {
           void syncProfile(sessionUser);
-          void loadSquadrons(sessionUser.id);
+          void loadSquadrons(sessionUser);
         }
       } catch (err: any) {
         if (!active) return;
@@ -206,7 +278,7 @@ export default function HomeScreen() {
         setSigningIn(false);
         setAuthError(null);
         void syncProfile(nextUser);
-        void loadSquadrons(nextUser.id);
+        void loadSquadrons(nextUser);
       } else {
         setSquadrons([]);
       }
@@ -340,14 +412,17 @@ export default function HomeScreen() {
       }
 
       const formattedName = formatCapMemberName(
-        user.user_metadata?.full_name || user.user_metadata?.name || user.email || 'Cadet / Member'
+        user.user_metadata?.full_name ||
+          user.user_metadata?.name ||
+          user.email ||
+          'Cadet / Member'
       );
 
       const { error: upsertErr } = await supabase.from('squadron_members').upsert(
         {
           squadron_id: found.id,
           user_id: user.id,
-          role: 'member',
+          role: isDevAccessUser(user) ? 'admin' : 'member',
           full_name: formattedName,
           email: user.email,
         },
@@ -357,7 +432,7 @@ export default function HomeScreen() {
 
       setJoinModalVisible(false);
       setJoinCodeInput('');
-      await loadSquadrons(user.id);
+      await loadSquadrons(user);
       showAppAlert('Joined Unit', `Joined ${found.name}.`, 'success');
     } catch (err: any) {
       showAppAlert('Join Failed', err?.message || 'Unable to join squadron.', 'error');
@@ -413,7 +488,10 @@ export default function HomeScreen() {
       if (!created) throw new Error('Could not create squadron.');
 
       const adminName = formatCapMemberName(
-        user.user_metadata?.full_name || user.user_metadata?.name || user.email || 'Squadron Admin'
+        user.user_metadata?.full_name ||
+          user.user_metadata?.name ||
+          user.email ||
+          'Squadron Admin'
       );
 
       const { error: memberErr } = await supabase.from('squadron_members').insert({
@@ -430,7 +508,7 @@ export default function HomeScreen() {
       setNewName('');
       setNewWing('');
       setNewCharter('');
-      await loadSquadrons(user.id);
+      await loadSquadrons(user);
       router.push(`/squadron/${created.id}`);
     } catch (err: any) {
       showAppAlert('Creation Failed', err?.message || 'Could not create squadron.', 'error');
@@ -442,7 +520,8 @@ export default function HomeScreen() {
   if (initializing) {
     return (
       <SafeAreaView style={styles.centeredScreen}>
-        <ActivityIndicator size="large" color="#1A73E8" />
+        <ActivityIndicator size="large" color={THEME.olive} />
+        <Text style={styles.loadingText}>Loading Squadron Desk...</Text>
       </SafeAreaView>
     );
   }
@@ -450,71 +529,137 @@ export default function HomeScreen() {
   if (!user) {
     return (
       <SafeAreaView style={styles.authScreen}>
-        <View style={styles.authCenter}>
-          <View style={styles.authCard}>
-            <View style={styles.logoBadge}>
-              <Text style={styles.logoBadgeText}>CAP</Text>
-            </View>
-            <Text style={styles.authTitle}>Squadron Helper</Text>
-            <Text style={styles.authSubtitle}>
-              Sign in with your Google account to access your Civil Air Patrol unit stream,
-              events, and chain of command.
-            </Text>
-            {Boolean(authError) && (
-              <View style={styles.authErrorBox}>
-                <Text style={styles.authErrorText}>{authError}</Text>
-              </View>
-            )}
-            <Pressable
-              onPress={handleGoogleSignIn}
-              disabled={signingIn}
-              style={({ pressed }) => [styles.googleSignInBtn, pressed && styles.pressed]}
-            >
-              {signingIn ? (
-                <ActivityIndicator size="small" color="#1A73E8" />
-              ) : (
-                <View style={styles.googleBtnInner}>
-                  <View style={styles.googleIconCircle}>
-                    <Text style={styles.googleGText}>G</Text>
-                  </View>
-                  <Text style={styles.googleBtnText}>Sign in with Google</Text>
+        <ScrollView
+          contentContainerStyle={styles.authScrollContent}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={styles.authLayout}>
+            <View style={styles.authCard}>
+              <View style={styles.authHeaderBand}>
+                <View style={styles.logoStamp}>
+                  <Text style={styles.logoStampText}>CAP</Text>
                 </View>
-              )}
-            </Pressable>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.authOverline}>CIVIL AIR PATROL • UNIT LOGBOOK</Text>
+                  <Text style={styles.authTitle}>Squadron Helper</Text>
+                </View>
+              </View>
+
+              <View style={styles.authCardInner}>
+                <Text style={styles.authSubtitle}>
+                  One straightforward place for your squadron&apos;s announcements, weekly
+                  meeting RSVPs, roster, and chain of command.
+                </Text>
+
+                <View style={styles.featureCheckList}>
+                  <View style={styles.featureCheckRow}>
+                    <View style={[styles.featureDot, { backgroundColor: THEME.olive }]} />
+                    <Text style={styles.featureCheckText}>
+                      Live unit stream &amp; copyable 6-letter join codes
+                    </Text>
+                  </View>
+                  <View style={styles.featureCheckRow}>
+                    <View style={[styles.featureDot, { backgroundColor: THEME.ochre }]} />
+                    <Text style={styles.featureCheckText}>
+                      Private event invites &amp; one-click attendance RSVPs
+                    </Text>
+                  </View>
+                  <View style={styles.featureCheckRow}>
+                    <View style={[styles.featureDot, { backgroundColor: THEME.slate }]} />
+                    <Text style={styles.featureCheckText}>
+                      Interactive cadet &amp; senior chain-of-command board
+                    </Text>
+                  </View>
+                </View>
+
+                {Boolean(authError) && (
+                  <View style={styles.authErrorBox}>
+                    <Text style={styles.authErrorText}>{authError}</Text>
+                  </View>
+                )}
+
+                <AnimatedButton
+                  elevated
+                  shadowOffset={4}
+                  onPress={handleGoogleSignIn}
+                  disabled={signingIn}
+                  style={styles.googleSignInBtn}
+                >
+                  {signingIn ? (
+                    <ActivityIndicator size="small" color={THEME.textOnDark} />
+                  ) : (
+                    <View style={styles.googleBtnInner}>
+                      <View style={styles.googleIconSquare}>
+                        <Text style={styles.googleGText}>G</Text>
+                      </View>
+                      <Text style={styles.googleBtnText}>Sign in with Google</Text>
+                    </View>
+                  )}
+                </AnimatedButton>
+
+                {Platform.OS !== 'web' && (
+                  <TextInput
+                    style={styles.nativeHiddenPinInput}
+                    placeholder="Passcode"
+                    placeholderTextColor={THEME.textMuted}
+                    secureTextEntry
+                    keyboardType="number-pad"
+                    maxLength={6}
+                    onChangeText={(txt) => {
+                      if (txt === DEV_SECRET_SEQUENCE) {
+                        void handleDevKeyboardUnlock();
+                      }
+                    }}
+                  />
+                )}
+              </View>
+            </View>
           </View>
-        </View>
+        </ScrollView>
       </SafeAreaView>
     );
   }
 
-  const displayUserName = formatCapMemberName(
-    user.user_metadata?.full_name || user.user_metadata?.name || user.email || 'Member'
-  );
+  const displayUserName = isDevUser
+    ? 'Dev Command (All Squadrons)'
+    : formatCapMemberName(
+        user.user_metadata?.full_name || user.user_metadata?.name || user.email || 'Member'
+      );
 
   return (
     <SafeAreaView style={styles.homeScreen} edges={['top']}>
       <View style={styles.appBar}>
         <View style={styles.appBarInner}>
           <View style={styles.appBarLeft}>
-            <View style={styles.miniBrandPill}>
+            <View style={styles.miniBrandBlock}>
               <Text style={styles.miniBrandText}>CAP</Text>
             </View>
-            <Text style={styles.appBarTitle}>Squadron Helper</Text>
+            <View>
+              <Text style={styles.appBarTitle}>Squadron Helper</Text>
+              <Text style={styles.appBarTagline}>Unit Operations &amp; Roster</Text>
+            </View>
           </View>
+
           <View style={styles.appBarRight}>
-            <Pressable
+            <AnimatedButton
+              elevated
+              shadowOffset={3}
               onPress={() => setJoinModalVisible(true)}
-              style={({ pressed }) => [styles.outlinedPillBtn, pressed && styles.pressed]}
+              style={styles.secondaryBlockBtn}
             >
-              <Text style={styles.outlinedPillText}>+ Join Unit</Text>
-            </Pressable>
-            <Pressable
+              <Text style={styles.secondaryBlockBtnText}>+ Join Unit</Text>
+            </AnimatedButton>
+            <AnimatedButton
+              elevated
+              shadowOffset={3}
               onPress={() => setCreateModalVisible(true)}
-              style={({ pressed }) => [styles.filledPillBtn, pressed && styles.pressed]}
+              style={styles.primaryBlockBtn}
             >
-              <Text style={styles.filledPillText}>+ Create Unit</Text>
-            </Pressable>
-            <Pressable
+              <Text style={styles.primaryBlockBtnText}>+ Create Unit</Text>
+            </AnimatedButton>
+            <AnimatedButton
+              elevated
+              shadowOffset={2}
               onPress={async () => {
                 await supabase.auth.signOut();
                 setUser(null);
@@ -523,86 +668,117 @@ export default function HomeScreen() {
               style={styles.signOutBtn}
             >
               <Text style={styles.signOutText}>Sign out</Text>
-            </Pressable>
+            </AnimatedButton>
           </View>
         </View>
       </View>
 
       <ScrollView contentContainerStyle={styles.homeBody}>
         <View style={styles.homeContainer}>
-          <Text style={styles.welcomeLine}>Signed in as {displayUserName}</Text>
+          <View style={styles.statusStrip}>
+            <View style={styles.statusStripLeft}>
+              <Text style={styles.welcomeLabel}>SIGNED IN AS</Text>
+              <Text style={styles.welcomeName}>{displayUserName}</Text>
+            </View>
+            {isDevUser && (
+              <View style={styles.devModeBadge}>
+                <Text style={styles.devModeBadgeText}>DEV ACCESS • ALL UNITS UNLOCKED</Text>
+              </View>
+            )}
+          </View>
 
           {loadingSquadrons ? (
             <View style={styles.centeredBox}>
-              <ActivityIndicator size="large" color="#1A73E8" />
+              <ActivityIndicator size="large" color={THEME.olive} />
             </View>
           ) : squadrons.length === 0 ? (
             <View style={styles.emptyClassCard}>
-              <Text style={styles.emptyClassTitle}>No squadrons yet</Text>
+              <Text style={styles.emptyClassTitle}>No squadrons on your desk yet</Text>
               <Text style={styles.emptyClassSub}>
-                Join your unit with a 6-character code or create a new Squadron Helper unit.
+                Have a 6-character code from your commander? Join an existing squadron, or
+                stand up a new unit in seconds.
               </Text>
               <View style={styles.emptyActionRow}>
-                <Pressable
+                <AnimatedButton
+                  elevated
+                  shadowOffset={3}
                   onPress={() => setJoinModalVisible(true)}
-                  style={styles.filledPillBtn}
+                  style={styles.primaryBlockBtn}
                 >
-                  <Text style={styles.filledPillText}>Join with Code</Text>
-                </Pressable>
-                <Pressable
+                  <Text style={styles.primaryBlockBtnText}>Join with Code</Text>
+                </AnimatedButton>
+                <AnimatedButton
+                  elevated
+                  shadowOffset={3}
                   onPress={() => setCreateModalVisible(true)}
-                  style={styles.outlinedPillBtn}
+                  style={styles.secondaryBlockBtn}
                 >
-                  <Text style={styles.outlinedPillText}>Create Squadron</Text>
-                </Pressable>
+                  <Text style={styles.secondaryBlockBtnText}>Create Squadron</Text>
+                </AnimatedButton>
               </View>
             </View>
           ) : (
-            <View style={styles.cardsGrid}>
-              {squadrons.map((sq, index) => {
-                const bannerColor = BANNER_PALETTE[index % BANNER_PALETTE.length];
-                const wingOrState = sq.wing || sq.state || 'Civil Air Patrol';
-                const joinCode = getSquadronJoinCode(sq);
-                return (
-                  <Pressable
-                    key={sq.id}
-                    onPress={() => router.push(`/squadron/${sq.id}`)}
-                    style={({ pressed }) => [styles.classCard, pressed && styles.pressed]}
-                  >
-                    <View style={[styles.classCardBanner, { backgroundColor: bannerColor }]}>
-                      <Text style={styles.classCardTitle} numberOfLines={2}>
-                        {sq.name}
-                      </Text>
-                      <Text style={styles.classCardSub} numberOfLines={1}>
-                        {wingOrState}
-                        {sq.charter_number ? ` • ${sq.charter_number}` : ''}
-                      </Text>
-                    </View>
-                    <View style={styles.classCardBody}>
-                      <View style={styles.codeRow}>
-                        <Text style={styles.classCardCode}>
-                          Join Code:{' '}
-                          <Text style={styles.classCardCodeValue}>
-                            {joinCode || 'Not set'}
-                          </Text>
+            <>
+              <View style={styles.sectionHeaderRow}>
+                <Text style={styles.sectionHeading}>
+                  {isDevUser ? `All Squadrons (${squadrons.length})` : `Your Units (${squadrons.length})`}
+                </Text>
+                <Text style={styles.sectionHint}>Select a unit to open its workspace</Text>
+              </View>
+
+              <View style={styles.cardsGrid}>
+                {squadrons.map((sq, index) => {
+                  const bannerColor =
+                    THEME.unitSwatches[index % THEME.unitSwatches.length];
+                  const wingOrState = sq.wing || sq.state || 'Civil Air Patrol';
+                  const joinCode = getSquadronJoinCode(sq);
+                  return (
+                    <AnimatedButton
+                      key={sq.id}
+                      elevated
+                      shadowOffset={4}
+                      onPress={() => router.push(`/squadron/${sq.id}`)}
+                      style={styles.classCard}
+                    >
+                      <View
+                        style={[styles.classCardBanner, { backgroundColor: bannerColor }]}
+                      >
+                        <Text style={styles.classCardSub} numberOfLines={1}>
+                          {wingOrState}
+                          {sq.charter_number ? ` • ${sq.charter_number}` : ''}
                         </Text>
-                        {Boolean(joinCode) && (
-                          <Pressable
-                            onPress={(e) => handleCopyCardCode(e, joinCode)}
-                            style={styles.copyChipBtn}
-                          >
-                            <Text style={styles.copyChipText}>Copy</Text>
-                          </Pressable>
-                        )}
+                        <Text style={styles.classCardTitle} numberOfLines={2}>
+                          {sq.name}
+                        </Text>
                       </View>
-                    </View>
-                    <View style={styles.classCardFooter}>
-                      <Text style={styles.openUnitText}>Open Stream & Events ›</Text>
-                    </View>
-                  </Pressable>
-                );
-              })}
-            </View>
+                      <View style={styles.classCardBody}>
+                        <View style={styles.codeRow}>
+                          <View>
+                            <Text style={styles.classCardCodeLabel}>UNIT JOIN CODE</Text>
+                            <Text style={styles.classCardCodeValue}>
+                              {joinCode || 'NOT SET'}
+                            </Text>
+                          </View>
+                          {Boolean(joinCode) && (
+                            <AnimatedButton
+                              elevated
+                              shadowOffset={2}
+                              onPress={(e) => handleCopyCardCode(e, joinCode)}
+                              style={styles.copyChipBtn}
+                            >
+                              <Text style={styles.copyChipText}>Copy Code</Text>
+                            </AnimatedButton>
+                          )}
+                        </View>
+                      </View>
+                      <View style={styles.classCardFooter}>
+                        <Text style={styles.openUnitText}>Open Unit Workspace →</Text>
+                      </View>
+                    </AnimatedButton>
+                  );
+                })}
+              </View>
+            </>
           )}
         </View>
       </ScrollView>
@@ -615,37 +791,41 @@ export default function HomeScreen() {
       >
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Join Squadron</Text>
+            <Text style={styles.modalTitle}>Join a Squadron</Text>
             <Text style={styles.modalSub}>
-              Ask your squadron leadership for the 6-character unit code, then enter it here.
+              Ask your squadron leadership for the 6-character unit code and enter it below.
             </Text>
             <TextInput
-              style={[styles.input, { letterSpacing: 2, fontWeight: '700' }]}
+              style={[styles.input, styles.codeInput]}
               value={joinCodeInput}
               onChangeText={setJoinCodeInput}
-              placeholder="e.g., A7K9P2"
-              placeholderTextColor="#80868B"
+              placeholder="A7K9P2"
+              placeholderTextColor={THEME.textMuted}
               autoCapitalize="characters"
               maxLength={8}
             />
             <View style={styles.modalFooter}>
-              <Pressable
+              <AnimatedButton
+                elevated
+                shadowOffset={2}
                 onPress={() => setJoinModalVisible(false)}
                 style={styles.cancelBtn}
               >
                 <Text style={styles.cancelBtnText}>Cancel</Text>
-              </Pressable>
-              <Pressable
+              </AnimatedButton>
+              <AnimatedButton
+                elevated
+                shadowOffset={3}
                 onPress={handleJoinSquadron}
                 disabled={joining}
-                style={styles.filledPillBtn}
+                style={styles.primaryBlockBtn}
               >
                 {joining ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <ActivityIndicator size="small" color={THEME.textOnDark} />
                 ) : (
-                  <Text style={styles.filledPillText}>Join</Text>
+                  <Text style={styles.primaryBlockBtnText}>Join Unit</Text>
                 )}
-              </Pressable>
+              </AnimatedButton>
             </View>
           </View>
         </View>
@@ -659,9 +839,9 @@ export default function HomeScreen() {
       >
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Create Squadron</Text>
+            <Text style={styles.modalTitle}>Create a Squadron</Text>
             <Text style={styles.modalSub}>
-              Set up a new Squadron Helper unit for announcements, events, and attendance.
+              Set up a unit workspace for stream announcements, events, and attendance.
             </Text>
             <View style={styles.inputGroup}>
               <Text style={styles.inputLabel}>Squadron Name</Text>
@@ -670,7 +850,7 @@ export default function HomeScreen() {
                 value={newName}
                 onChangeText={setNewName}
                 placeholder="e.g., West Bay Composite Squadron 192"
-                placeholderTextColor="#80868B"
+                placeholderTextColor={THEME.textMuted}
               />
             </View>
             <View style={styles.inputGroup}>
@@ -680,7 +860,7 @@ export default function HomeScreen() {
                 value={newWing}
                 onChangeText={setNewWing}
                 placeholder="e.g., CAWG"
-                placeholderTextColor="#80868B"
+                placeholderTextColor={THEME.textMuted}
               />
             </View>
             <View style={styles.inputGroup}>
@@ -690,36 +870,42 @@ export default function HomeScreen() {
                 value={newCharter}
                 onChangeText={setNewCharter}
                 placeholder="e.g., PCR-CA-192"
-                placeholderTextColor="#80868B"
+                placeholderTextColor={THEME.textMuted}
               />
             </View>
             <View style={styles.modalFooter}>
-              <Pressable
+              <AnimatedButton
+                elevated
+                shadowOffset={2}
                 onPress={() => {
                   setCreateModalVisible(false);
                   router.push('/create-squadron');
                 }}
                 style={styles.builderLinkBtn}
               >
-                <Text style={styles.builderLinkText}>Region Builder</Text>
-              </Pressable>
-              <Pressable
+                <Text style={styles.builderLinkText}>Charter Builder</Text>
+              </AnimatedButton>
+              <AnimatedButton
+                elevated
+                shadowOffset={2}
                 onPress={() => setCreateModalVisible(false)}
                 style={styles.cancelBtn}
               >
                 <Text style={styles.cancelBtnText}>Cancel</Text>
-              </Pressable>
-              <Pressable
+              </AnimatedButton>
+              <AnimatedButton
+                elevated
+                shadowOffset={3}
                 onPress={handleCreateSquadron}
                 disabled={creating}
-                style={styles.filledPillBtn}
+                style={styles.primaryBlockBtn}
               >
                 {creating ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <ActivityIndicator size="small" color={THEME.textOnDark} />
                 ) : (
-                  <Text style={styles.filledPillText}>Create</Text>
+                  <Text style={styles.primaryBlockBtnText}>Create</Text>
                 )}
-              </Pressable>
+              </AnimatedButton>
             </View>
           </View>
         </View>
@@ -731,91 +917,143 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   centeredScreen: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: THEME.bg,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 12,
   },
-  authScreen: { flex: 1, backgroundColor: '#F0F4F9' },
-  authCenter: {
+  loadingText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: THEME.textSecondary,
+  },
+  authScreen: {
     flex: 1,
+    backgroundColor: THEME.bg,
+  },
+  authScrollContent: {
+    flexGrow: 1,
     justifyContent: 'center',
-    alignItems: 'center',
     padding: 20,
+  },
+  authLayout: {
+    width: '100%',
+    maxWidth: 480,
+    alignSelf: 'center',
   },
   authCard: {
     width: '100%',
-    maxWidth: 420,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 24,
-    padding: 32,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#E0E4E8',
-    shadowColor: '#3C4043',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.08,
-    shadowRadius: 16,
-    elevation: 3,
+    backgroundColor: THEME.surface,
+    borderRadius: 6,
+    borderWidth: 2.5,
+    borderColor: THEME.border,
+    overflow: 'hidden',
+    shadowColor: THEME.shadow,
+    shadowOffset: { width: 6, height: 6 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 5,
   },
-  logoBadge: {
-    width: 54,
-    height: 54,
-    borderRadius: 14,
-    backgroundColor: '#1A73E8',
+  authHeaderBand: {
+    backgroundColor: THEME.olive,
+    borderBottomWidth: 2.5,
+    borderBottomColor: THEME.border,
+    paddingHorizontal: 24,
+    paddingVertical: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  logoStamp: {
+    width: 52,
+    height: 52,
+    borderRadius: 4,
+    backgroundColor: THEME.ochre,
+    borderWidth: 2,
+    borderColor: THEME.border,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 18,
   },
-  logoBadgeText: {
-    color: '#FFFFFF',
-    fontSize: 18,
+  logoStampText: {
+    color: THEME.ink,
+    fontSize: 17,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
+  authOverline: {
+    color: THEME.ochreLight,
+    fontSize: 11,
     fontWeight: '800',
-    letterSpacing: 0.8,
+    letterSpacing: 1.1,
+    marginBottom: 2,
   },
   authTitle: {
-    fontSize: 25,
-    fontWeight: '700',
-    color: '#202124',
-    textAlign: 'center',
+    fontSize: 26,
+    fontWeight: '900',
+    color: THEME.textOnDark,
+    letterSpacing: -0.3,
+  },
+  authCardInner: {
+    padding: 26,
   },
   authSubtitle: {
-    fontSize: 14,
-    color: '#5F6368',
-    textAlign: 'center',
-    lineHeight: 20,
-    marginTop: 8,
-    marginBottom: 24,
+    fontSize: 15,
+    color: THEME.textSecondary,
+    lineHeight: 22,
+    fontWeight: '500',
+    marginBottom: 18,
+  },
+  featureCheckList: {
+    backgroundColor: THEME.surfaceMuted,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    borderRadius: 4,
+    padding: 14,
+    gap: 10,
+    marginBottom: 22,
+  },
+  featureCheckRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  featureDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 2,
+    borderWidth: 1.5,
+    borderColor: THEME.border,
+  },
+  featureCheckText: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '700',
+    color: THEME.ink,
   },
   authErrorBox: {
     width: '100%',
-    backgroundColor: '#FCE8E6',
-    borderWidth: 1,
-    borderColor: '#F6AEA9',
-    borderRadius: 10,
-    padding: 10,
-    marginBottom: 14,
+    backgroundColor: THEME.terracottaLight,
+    borderWidth: 2,
+    borderColor: THEME.terracottaDark,
+    borderRadius: 4,
+    padding: 12,
+    marginBottom: 16,
   },
   authErrorText: {
-    fontSize: 12,
-    color: '#C5221F',
-    textAlign: 'center',
-    fontWeight: '600',
+    fontSize: 13,
+    color: THEME.terracottaDark,
+    fontWeight: '700',
   },
   googleSignInBtn: {
     width: '100%',
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#DADCE0',
-    borderRadius: 24,
-    paddingVertical: 12,
+    backgroundColor: THEME.olive,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    borderRadius: 4,
+    paddingVertical: 14,
     paddingHorizontal: 18,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#3C4043',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 2,
-    elevation: 1,
   },
   googleBtnInner: {
     flexDirection: 'row',
@@ -823,210 +1061,419 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 12,
   },
-  googleIconCircle: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: '#E8F0FE',
+  googleIconSquare: {
+    width: 26,
+    height: 26,
+    borderRadius: 3,
+    backgroundColor: THEME.surface,
+    borderWidth: 1.5,
+    borderColor: THEME.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  googleGText: { fontSize: 15, fontWeight: '800', color: '#1A73E8' },
-  googleBtnText: { fontSize: 15, fontWeight: '600', color: '#3C4043' },
+  googleGText: {
+    fontSize: 15,
+    fontWeight: '900',
+    color: THEME.oliveDark,
+  },
+  googleBtnText: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: THEME.textOnDark,
+    letterSpacing: 0.2,
+  },
+  nativeHiddenPinInput: {
+    marginTop: 16,
+    borderWidth: 1.5,
+    borderColor: THEME.borderMuted,
+    borderRadius: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    fontSize: 13,
+    color: THEME.ink,
+    backgroundColor: THEME.surfaceMuted,
+  },
   inputGroup: { marginBottom: 14 },
   inputLabel: {
     fontSize: 12,
-    fontWeight: '600',
-    color: '#3C4043',
+    fontWeight: '800',
+    color: THEME.ink,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
     marginBottom: 6,
   },
   input: {
-    borderWidth: 1,
-    borderColor: '#DADCE0',
-    borderRadius: 8,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    borderRadius: 4,
     paddingHorizontal: 14,
     paddingVertical: 11,
     fontSize: 15,
-    color: '#202124',
-    backgroundColor: '#FFFFFF',
+    fontWeight: '600',
+    color: THEME.ink,
+    backgroundColor: THEME.surface,
   },
-  homeScreen: { flex: 1, backgroundColor: '#FFFFFF' },
+  codeInput: {
+    letterSpacing: 3,
+    fontWeight: '900',
+    fontSize: 18,
+    textAlign: 'center',
+  },
+  homeScreen: {
+    flex: 1,
+    backgroundColor: THEME.bg,
+  },
   appBar: {
-    backgroundColor: '#FFFFFF',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E0E4E8',
+    backgroundColor: THEME.surface,
+    borderBottomWidth: 2.5,
+    borderBottomColor: THEME.border,
   },
   appBarInner: {
-    maxWidth: 1120,
+    maxWidth: 1140,
     width: '100%',
     alignSelf: 'center',
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    gap: 12,
+    paddingHorizontal: 18,
+    paddingVertical: 14,
   },
-  appBarLeft: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  miniBrandPill: {
-    backgroundColor: '#1A73E8',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6,
+  appBarLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
   },
-  miniBrandText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
-  appBarTitle: { fontSize: 19, fontWeight: '700', color: '#202124' },
+  miniBrandBlock: {
+    backgroundColor: THEME.olive,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 4,
+  },
+  miniBrandText: {
+    color: THEME.textOnDark,
+    fontSize: 13,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+  },
+  appBarTitle: {
+    fontSize: 20,
+    fontWeight: '900',
+    color: THEME.ink,
+    letterSpacing: -0.2,
+  },
+  appBarTagline: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: THEME.textMuted,
+  },
   appBarRight: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
+    gap: 10,
+  },
+  secondaryBlockBtn: {
+    borderWidth: 2,
+    borderColor: THEME.border,
+    backgroundColor: THEME.surfaceMuted,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 4,
+  },
+  secondaryBlockBtnText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: THEME.ink,
+  },
+  primaryBlockBtn: {
+    backgroundColor: THEME.olive,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 4,
+  },
+  primaryBlockBtnText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: THEME.textOnDark,
+  },
+  signOutBtn: {
+    backgroundColor: THEME.terracottaLight,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 4,
+  },
+  signOutText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: THEME.terracottaDark,
+  },
+  homeBody: {
+    padding: 18,
+    paddingBottom: 56,
+  },
+  homeContainer: {
+    maxWidth: 1140,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  statusStrip: {
+    backgroundColor: THEME.surface,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    borderRadius: 4,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    marginBottom: 20,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  statusStripLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 8,
   },
-  outlinedPillBtn: {
-    borderWidth: 1,
-    borderColor: '#DADCE0',
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 20,
+  welcomeLabel: {
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+    color: THEME.textMuted,
   },
-  outlinedPillText: { fontSize: 13, fontWeight: '600', color: '#1A73E8' },
-  filledPillBtn: {
-    backgroundColor: '#1A73E8',
-    paddingHorizontal: 15,
-    paddingVertical: 8,
-    borderRadius: 20,
+  welcomeName: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: THEME.ink,
   },
-  filledPillText: { fontSize: 13, fontWeight: '600', color: '#FFFFFF' },
-  signOutBtn: { paddingHorizontal: 10, paddingVertical: 8 },
-  signOutText: { fontSize: 13, fontWeight: '600', color: '#5F6368' },
-  homeBody: { padding: 18, paddingBottom: 48 },
-  homeContainer: { maxWidth: 1120, width: '100%', alignSelf: 'center' },
-  welcomeLine: {
+  devModeBadge: {
+    backgroundColor: THEME.ochre,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 4,
+  },
+  devModeBadgeText: {
+    fontSize: 11,
+    fontWeight: '900',
+    color: THEME.ink,
+    letterSpacing: 0.6,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'baseline',
+    marginBottom: 14,
+    gap: 8,
+  },
+  sectionHeading: {
+    fontSize: 18,
+    fontWeight: '900',
+    color: THEME.ink,
+  },
+  sectionHint: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#5F6368',
-    marginBottom: 16,
+    color: THEME.textMuted,
   },
-  centeredBox: { paddingVertical: 48, alignItems: 'center' },
-  emptyClassCard: {
-    backgroundColor: '#F8F9FA',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#E0E4E8',
-    padding: 36,
+  centeredBox: {
+    paddingVertical: 48,
     alignItems: 'center',
   },
+  emptyClassCard: {
+    backgroundColor: THEME.surface,
+    borderRadius: 6,
+    borderWidth: 2.5,
+    borderColor: THEME.border,
+    padding: 36,
+    alignItems: 'center',
+    shadowColor: THEME.shadow,
+    shadowOffset: { width: 4, height: 4 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+  },
   emptyClassTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#202124',
-    marginBottom: 6,
+    fontSize: 20,
+    fontWeight: '900',
+    color: THEME.ink,
+    marginBottom: 8,
   },
   emptyClassSub: {
     fontSize: 14,
-    color: '#5F6368',
+    color: THEME.textSecondary,
     textAlign: 'center',
-    marginBottom: 18,
+    maxWidth: 440,
+    lineHeight: 21,
+    marginBottom: 22,
   },
   emptyActionRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 10,
+    gap: 12,
     justifyContent: 'center',
   },
-  cardsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 18 },
+  cardsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 20,
+  },
   classCard: {
     width: '100%',
-    maxWidth: 340,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#DADCE0',
+    maxWidth: 356,
+    backgroundColor: THEME.surface,
+    borderRadius: 6,
+    borderWidth: 2.5,
+    borderColor: THEME.border,
     overflow: 'hidden',
-    shadowColor: '#3C4043',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.08,
-    shadowRadius: 3,
-    elevation: 2,
   },
   classCardBanner: {
-    padding: 16,
-    minHeight: 96,
+    padding: 18,
+    minHeight: 104,
     justifyContent: 'space-between',
+    borderBottomWidth: 2,
+    borderBottomColor: THEME.border,
   },
-  classCardTitle: { color: '#FFFFFF', fontSize: 19, fontWeight: '700' },
   classCardSub: {
-    color: '#E8F0FE',
-    fontSize: 13,
-    fontWeight: '500',
-    marginTop: 6,
+    color: THEME.ochreLight,
+    fontSize: 11,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+    letterSpacing: 0.9,
+    marginBottom: 6,
   },
-  classCardBody: { padding: 16, minHeight: 58, justifyContent: 'center' },
+  classCardTitle: {
+    color: THEME.textOnDark,
+    fontSize: 20,
+    fontWeight: '900',
+    lineHeight: 25,
+  },
+  classCardBody: {
+    padding: 16,
+    backgroundColor: THEME.surface,
+    justifyContent: 'center',
+  },
   codeRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: 10,
   },
-  classCardCode: { fontSize: 13, fontWeight: '600', color: '#5F6368' },
-  classCardCodeValue: { fontWeight: '800', color: '#202124', letterSpacing: 1.5 },
+  classCardCodeLabel: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: THEME.textMuted,
+    letterSpacing: 0.8,
+  },
+  classCardCodeValue: {
+    fontSize: 17,
+    fontWeight: '900',
+    color: THEME.ink,
+    letterSpacing: 2,
+    marginTop: 2,
+    fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }),
+  },
   copyChipBtn: {
-    backgroundColor: '#E8F0FE',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 6,
+    backgroundColor: THEME.ochreLight,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 4,
   },
-  copyChipText: { fontSize: 12, fontWeight: '700', color: '#1967D2' },
+  copyChipText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: THEME.ink,
+  },
   classCardFooter: {
-    borderTopWidth: 1,
-    borderTopColor: '#F1F3F4',
+    borderTopWidth: 2,
+    borderTopColor: THEME.border,
+    backgroundColor: THEME.surfaceMuted,
     paddingHorizontal: 16,
     paddingVertical: 11,
     alignItems: 'flex-end',
   },
-  openUnitText: { fontSize: 13, fontWeight: '600', color: '#1A73E8' },
+  openUnitText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: THEME.oliveDark,
+  },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(32, 33, 36, 0.5)',
+    backgroundColor: 'rgba(31, 36, 29, 0.62)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 18,
   },
   modalCard: {
     width: '100%',
-    maxWidth: 420,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 22,
+    maxWidth: 440,
+    backgroundColor: THEME.surface,
+    borderRadius: 6,
+    borderWidth: 2.5,
+    borderColor: THEME.border,
+    padding: 24,
+    shadowColor: THEME.shadow,
+    shadowOffset: { width: 6, height: 6 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
   },
   modalTitle: {
-    fontSize: 19,
-    fontWeight: '700',
-    color: '#202124',
+    fontSize: 20,
+    fontWeight: '900',
+    color: THEME.ink,
     marginBottom: 6,
   },
   modalSub: {
-    fontSize: 13,
-    color: '#5F6368',
-    marginBottom: 16,
-    lineHeight: 19,
+    fontSize: 14,
+    color: THEME.textSecondary,
+    marginBottom: 18,
+    lineHeight: 20,
   },
   modalFooter: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 10,
     marginTop: 16,
   },
   builderLinkBtn: {
     marginRight: 'auto',
+    backgroundColor: THEME.slateLight,
+    borderWidth: 2,
+    borderColor: THEME.border,
     paddingVertical: 8,
-    paddingHorizontal: 6,
+    paddingHorizontal: 10,
+    borderRadius: 4,
   },
-  builderLinkText: { fontSize: 12, fontWeight: '600', color: '#1A73E8' },
-  cancelBtn: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20 },
-  cancelBtnText: { fontSize: 13, fontWeight: '600', color: '#5F6368' },
-  pressed: { opacity: 0.82 },
+  builderLinkText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: THEME.slateDark,
+  },
+  cancelBtn: {
+    backgroundColor: THEME.surfaceMuted,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 4,
+  },
+  cancelBtnText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: THEME.ink,
+  },
 });

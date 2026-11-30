@@ -1,6 +1,8 @@
 import DateTimePicker, { DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import React, { useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AnimatedButton } from '@/components/AnimatedButton';
+import { THEME } from '@/lib/theme';
 
 interface DateInputProps {
   value: string; // YYYY-MM-DD
@@ -52,12 +54,13 @@ export function CrossPlatformDateInput({ value, onChange }: DateInputProps) {
       onChange: (e: any) => onChange(e.target.value),
       style: {
         width: '100%',
-        padding: '9px 12px',
-        borderRadius: 8,
-        border: '1px solid #CBD5E1',
-        fontSize: 16,
-        color: '#0F172A',
-        backgroundColor: '#FFFFFF',
+        padding: '10px 12px',
+        borderRadius: 4,
+        border: `2px solid ${THEME.border}`,
+        fontSize: 15,
+        fontWeight: 600,
+        color: THEME.ink,
+        backgroundColor: THEME.surface,
         boxSizing: 'border-box',
       },
     });
@@ -78,14 +81,16 @@ export function CrossPlatformDateInput({ value, onChange }: DateInputProps) {
           value={value}
           onChangeText={onChange}
           placeholder="YYYY-MM-DD"
-          placeholderTextColor="#94A3B8"
+          placeholderTextColor={THEME.textMuted}
         />
-        <Pressable
+        <AnimatedButton
+          elevated
+          shadowOffset={2}
           onPress={() => setShowNativePicker((v) => !v)}
           style={styles.pickerTriggerBtn}
         >
-          <Text style={styles.pickerTriggerText}>📅 Pick</Text>
-        </Pressable>
+          <Text style={styles.pickerTriggerText}>Pick Date</Text>
+        </AnimatedButton>
       </View>
       {showNativePicker && (
         <View style={styles.nativePickerWrap}>
@@ -96,9 +101,16 @@ export function CrossPlatformDateInput({ value, onChange }: DateInputProps) {
             onChange={handleNativeChange}
           />
           {Platform.OS === 'ios' && (
-            <Pressable onPress={() => setShowNativePicker(false)} style={styles.doneBtn}>
-              <Text style={styles.doneBtnText}>Done</Text>
-            </Pressable>
+            <View style={{ alignItems: 'flex-end', marginTop: 6 }}>
+              <AnimatedButton
+                elevated
+                shadowOffset={2}
+                onPress={() => setShowNativePicker(false)}
+                style={styles.doneBtn}
+              >
+                <Text style={styles.doneBtnText}>Done</Text>
+              </AnimatedButton>
+            </View>
           )}
         </View>
       )}
@@ -116,12 +128,13 @@ export function CrossPlatformTimeInput({ value, onChange, placeholder = '18:30' 
       onChange: (e: any) => onChange(e.target.value),
       style: {
         width: '100%',
-        padding: '9px 10px',
-        borderRadius: 8,
-        border: '1px solid #CBD5E1',
-        fontSize: 16,
-        color: '#0F172A',
-        backgroundColor: '#FFFFFF',
+        padding: '10px 10px',
+        borderRadius: 4,
+        border: `2px solid ${THEME.border}`,
+        fontSize: 15,
+        fontWeight: 600,
+        color: THEME.ink,
+        backgroundColor: THEME.surface,
         boxSizing: 'border-box',
       },
     });
@@ -142,14 +155,16 @@ export function CrossPlatformTimeInput({ value, onChange, placeholder = '18:30' 
           value={value}
           onChangeText={onChange}
           placeholder={placeholder}
-          placeholderTextColor="#94A3B8"
+          placeholderTextColor={THEME.textMuted}
         />
-        <Pressable
+        <AnimatedButton
+          elevated
+          shadowOffset={2}
           onPress={() => setShowNativePicker((v) => !v)}
           style={styles.pickerTriggerBtn}
         >
-          <Text style={styles.pickerTriggerText}>🕒</Text>
-        </Pressable>
+          <Text style={styles.pickerTriggerText}>Time</Text>
+        </AnimatedButton>
       </View>
       {showNativePicker && (
         <View style={styles.nativePickerWrap}>
@@ -161,9 +176,16 @@ export function CrossPlatformTimeInput({ value, onChange, placeholder = '18:30' 
             onChange={handleNativeChange}
           />
           {Platform.OS === 'ios' && (
-            <Pressable onPress={() => setShowNativePicker(false)} style={styles.doneBtn}>
-              <Text style={styles.doneBtnText}>Done</Text>
-            </Pressable>
+            <View style={{ alignItems: 'flex-end', marginTop: 6 }}>
+              <AnimatedButton
+                elevated
+                shadowOffset={2}
+                onPress={() => setShowNativePicker(false)}
+                style={styles.doneBtn}
+              >
+                <Text style={styles.doneBtnText}>Done</Text>
+              </AnimatedButton>
+            </View>
           )}
         </View>
       )}
@@ -178,47 +200,48 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   nativeInput: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 8,
+    backgroundColor: THEME.surface,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    borderRadius: 4,
     paddingHorizontal: 12,
     paddingVertical: 9,
     fontSize: 15,
-    color: '#0F172A',
+    fontWeight: '600',
+    color: THEME.ink,
   },
   pickerTriggerBtn: {
-    backgroundColor: '#EFF6FF',
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-    borderRadius: 8,
-    paddingHorizontal: 10,
+    backgroundColor: THEME.oliveLight,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    borderRadius: 4,
+    paddingHorizontal: 12,
     paddingVertical: 9,
   },
   pickerTriggerText: {
     fontSize: 13,
-    fontWeight: '700',
-    color: '#1D4ED8',
+    fontWeight: '800',
+    color: THEME.oliveDark,
   },
   nativePickerWrap: {
     marginTop: 8,
-    backgroundColor: '#F8FAFC',
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
+    backgroundColor: THEME.surfaceMuted,
+    borderRadius: 4,
+    borderWidth: 2,
+    borderColor: THEME.border,
     padding: 8,
   },
   doneBtn: {
-    alignSelf: 'flex-end',
-    backgroundColor: '#1D4ED8',
+    backgroundColor: THEME.olive,
+    borderWidth: 2,
+    borderColor: THEME.border,
     paddingHorizontal: 14,
     paddingVertical: 6,
-    borderRadius: 6,
-    marginTop: 4,
+    borderRadius: 4,
   },
   doneBtnText: {
-    color: '#FFFFFF',
+    color: THEME.textOnDark,
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '800',
   },
 });

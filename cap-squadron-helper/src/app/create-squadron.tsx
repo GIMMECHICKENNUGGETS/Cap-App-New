@@ -2,7 +2,6 @@ import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -10,9 +9,11 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { AnimatedButton } from '@/components/AnimatedButton';
 import { formatCapMemberName } from '@/lib/capFormat';
 import { showAppAlert } from '@/lib/notifications';
 import { supabase } from '@/lib/supabase';
+import { THEME } from '@/lib/theme';
 
 interface RegionState {
   code: string;
@@ -232,84 +233,43 @@ export default function CreateSquadronScreen() {
     <SafeAreaView style={styles.container}>
       <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
         <View style={styles.card}>
-          <Text style={styles.title}>Create Squadron</Text>
-          <Text style={styles.subtitle}>
-            Select your CAP Region and Wing State to configure your charter number.
-          </Text>
-
-          <View style={[styles.inputGroup, { zIndex: 30 }]}>
-            <Text style={styles.label}>CAP Region</Text>
-            <Pressable
-              style={styles.dropdownTrigger}
-              onPress={() => {
-                setRegionMenuOpen((prev) => !prev);
-                setStateMenuOpen(false);
-              }}
-            >
-              <Text style={styles.dropdownTriggerText}>
-                {selectedRegion
-                  ? `${selectedRegion.code} — ${selectedRegion.name}`
-                  : 'Select Region...'}
-              </Text>
-              <Text style={styles.dropdownArrow}>{regionMenuOpen ? '▲' : '▼'}</Text>
-            </Pressable>
-            {regionMenuOpen && (
-              <View style={styles.dropdownMenu}>
-                {CAP_REGIONS.map((region) => {
-                  const active = selectedRegion?.code === region.code;
-                  return (
-                    <Pressable
-                      key={region.code}
-                      style={[styles.dropdownItem, active && styles.dropdownItemActive]}
-                      onPress={() => selectRegion(region)}
-                    >
-                      <Text
-                        style={[
-                          styles.dropdownItemText,
-                          active && styles.dropdownItemTextActive,
-                        ]}
-                      >
-                        {region.code} — {region.name}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            )}
+          <View style={styles.headerBand}>
+            <Text style={styles.overline}>CHARTER CONFIGURATION</Text>
+            <Text style={styles.title}>Create Squadron</Text>
           </View>
 
-          {selectedRegion && (
-            <View style={[styles.inputGroup, { zIndex: 20 }]}>
-              <Text style={styles.label}>Wing State</Text>
-              <Pressable
+          <View style={styles.cardBody}>
+            <Text style={styles.subtitle}>
+              Pick your CAP Region and Wing State to format your official charter number.
+            </Text>
+
+            <View style={[styles.inputGroup, { zIndex: 30 }]}>
+              <Text style={styles.label}>CAP Region</Text>
+              <AnimatedButton
+                elevated
+                shadowOffset={2}
                 style={styles.dropdownTrigger}
                 onPress={() => {
-                  setStateMenuOpen((prev) => !prev);
-                  setRegionMenuOpen(false);
+                  setRegionMenuOpen((prev) => !prev);
+                  setStateMenuOpen(false);
                 }}
               >
                 <Text style={styles.dropdownTriggerText}>
-                  {selectedState
-                    ? `${selectedState.name} (${selectedState.code})`
-                    : 'Select State...'}
+                  {selectedRegion
+                    ? `${selectedRegion.code} — ${selectedRegion.name}`
+                    : 'Select Region...'}
                 </Text>
-                <Text style={styles.dropdownArrow}>{stateMenuOpen ? '▲' : '▼'}</Text>
-              </Pressable>
-              {stateMenuOpen && (
-                <ScrollView
-                  style={[styles.dropdownMenu, { maxHeight: 180 }]}
-                  nestedScrollEnabled
-                >
-                  {selectedRegion.states.map((st) => {
-                    const active = selectedState?.code === st.code;
+                <Text style={styles.dropdownArrow}>{regionMenuOpen ? '▲' : '▼'}</Text>
+              </AnimatedButton>
+              {regionMenuOpen && (
+                <View style={styles.dropdownMenu}>
+                  {CAP_REGIONS.map((region) => {
+                    const active = selectedRegion?.code === region.code;
                     return (
-                      <Pressable
-                        key={st.code}
+                      <AnimatedButton
+                        key={region.code}
                         style={[styles.dropdownItem, active && styles.dropdownItemActive]}
-                        onPress={() => {
-                          setSelectedState(st);
-                          setStateMenuOpen(false);
-                        }}
+                        onPress={() => selectRegion(region)}
                       >
                         <Text
                           style={[
@@ -317,75 +277,126 @@ export default function CreateSquadronScreen() {
                             active && styles.dropdownItemTextActive,
                           ]}
                         >
-                          {st.name} ({st.code})
+                          {region.code} — {region.name}
                         </Text>
-                      </Pressable>
+                      </AnimatedButton>
                     );
                   })}
-                </ScrollView>
+                </View>
               )}
             </View>
-          )}
 
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Squadron Name</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="e.g., San Francisco Cadet Squadron 86"
-              placeholderTextColor="#94A3B8"
-              value={name}
-              onChangeText={setName}
-            />
-          </View>
+            {selectedRegion && (
+              <View style={[styles.inputGroup, { zIndex: 20 }]}>
+                <Text style={styles.label}>Wing State</Text>
+                <AnimatedButton
+                  elevated
+                  shadowOffset={2}
+                  style={styles.dropdownTrigger}
+                  onPress={() => {
+                    setStateMenuOpen((prev) => !prev);
+                    setRegionMenuOpen(false);
+                  }}
+                >
+                  <Text style={styles.dropdownTriggerText}>
+                    {selectedState
+                      ? `${selectedState.name} (${selectedState.code})`
+                      : 'Select State...'}
+                  </Text>
+                  <Text style={styles.dropdownArrow}>{stateMenuOpen ? '▲' : '▼'}</Text>
+                </AnimatedButton>
+                {stateMenuOpen && (
+                  <ScrollView
+                    style={[styles.dropdownMenu, { maxHeight: 190 }]}
+                    nestedScrollEnabled
+                  >
+                    {selectedRegion.states.map((st) => {
+                      const active = selectedState?.code === st.code;
+                      return (
+                        <AnimatedButton
+                          key={st.code}
+                          style={[styles.dropdownItem, active && styles.dropdownItemActive]}
+                          onPress={() => {
+                            setSelectedState(st);
+                            setStateMenuOpen(false);
+                          }}
+                        >
+                          <Text
+                            style={[
+                              styles.dropdownItemText,
+                              active && styles.dropdownItemTextActive,
+                            ]}
+                          >
+                            {st.name} ({st.code})
+                          </Text>
+                        </AnimatedButton>
+                      );
+                    })}
+                  </ScrollView>
+                )}
+              </View>
+            )}
 
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Charter Number (Numbers Only)</Text>
-            <View
-              style={[
-                styles.charterInputWrapper,
-                !selectedState && { backgroundColor: '#F1F5F9' },
-              ]}
-            >
-              <Text style={styles.charterPrefix}>
-                {selectedRegion ? selectedRegion.code : '---'}-
-                {selectedState ? selectedState.code : '--'}-
-              </Text>
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>Squadron Name</Text>
               <TextInput
-                style={styles.charterNumericInput}
-                placeholder="036"
-                placeholderTextColor="#94A3B8"
-                value={charterDigits}
-                onChangeText={(txt) => setCharterDigits(txt.replace(/[^0-9]/g, ''))}
-                keyboardType="number-pad"
-                maxLength={6}
-                editable
+                style={styles.input}
+                placeholder="e.g., San Francisco Cadet Squadron 86"
+                placeholderTextColor={THEME.textMuted}
+                value={name}
+                onChangeText={setName}
               />
             </View>
-          </View>
 
-          <View style={styles.buttonRow}>
-            <Pressable
-              style={({ pressed }) => [styles.cancelButton, pressed && styles.pressed]}
-              onPress={() => router.back()}
-              disabled={submitting}
-            >
-              <Text style={styles.cancelButtonText}>Cancel</Text>
-            </Pressable>
-            <Pressable
-              style={({ pressed }) => [
-                styles.submitButton,
-                pressed && styles.pressed,
-                submitting && styles.disabled,
-              ]}
-              onPress={handleSubmit}
-              disabled={submitting}
-            >
-              {submitting ? (
-                <ActivityIndicator color="#FFFFFF" />
-              ) : (
-                <Text style={styles.submitButtonText}>Create Squadron</Text>
-              )}
-            </Pressable>
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>Charter Number (Numbers Only)</Text>
+              <View
+                style={[
+                  styles.charterInputWrapper,
+                  !selectedState && { backgroundColor: THEME.surfaceMuted },
+                ]}
+              >
+                <Text style={styles.charterPrefix}>
+                  {selectedRegion ? selectedRegion.code : '---'}-
+                  {selectedState ? selectedState.code : '--'}-
+                </Text>
+                <TextInput
+                  style={styles.charterNumericInput}
+                  placeholder="036"
+                  placeholderTextColor={THEME.textMuted}
+                  value={charterDigits}
+                  onChangeText={(txt) => setCharterDigits(txt.replace(/[^0-9]/g, ''))}
+                  keyboardType="number-pad"
+                  maxLength={6}
+                  editable
+                />
+              </View>
+            </View>
+
+            <View style={styles.buttonRow}>
+              <AnimatedButton
+                elevated
+                shadowOffset={2}
+                style={styles.cancelButton}
+                onPress={() => router.back()}
+                disabled={submitting}
+              >
+                <Text style={styles.cancelButtonText}>← Back</Text>
+              </AnimatedButton>
+              <AnimatedButton
+                elevated
+                shadowOffset={3}
+                style={styles.submitButton}
+                onPress={handleSubmit}
+                disabled={submitting}
+              >
+                {submitting ? (
+                  <ActivityIndicator color={THEME.textOnDark} />
+                ) : (
+                  <Text style={styles.submitButtonText}>Create Squadron</Text>
+                )}
+              </AnimatedButton>
+            </View>
           </View>
         </View>
       </ScrollView>
@@ -394,115 +405,150 @@ export default function CreateSquadronScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F8FAFC' },
-  scrollContent: { flexGrow: 1, justifyContent: 'center', padding: 24 },
+  container: { flex: 1, backgroundColor: THEME.bg },
+  scrollContent: { flexGrow: 1, justifyContent: 'center', padding: 20 },
   card: {
     width: '100%',
-    maxWidth: 520,
+    maxWidth: 540,
     alignSelf: 'center',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 32,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.05,
-    shadowRadius: 12,
-    elevation: 2,
+    backgroundColor: THEME.surface,
+    borderRadius: 6,
+    borderWidth: 2.5,
+    borderColor: THEME.border,
+    overflow: 'hidden',
+    shadowColor: THEME.shadow,
+    shadowOffset: { width: 6, height: 6 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 4,
   },
-  title: { fontSize: 24, fontWeight: '700', color: '#0F172A', marginBottom: 8 },
+  headerBand: {
+    backgroundColor: THEME.olive,
+    borderBottomWidth: 2.5,
+    borderBottomColor: THEME.border,
+    paddingHorizontal: 26,
+    paddingVertical: 18,
+  },
+  overline: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1,
+    color: THEME.ochreLight,
+    marginBottom: 2,
+  },
+  title: { fontSize: 24, fontWeight: '900', color: THEME.textOnDark },
+  cardBody: { padding: 26 },
   subtitle: {
     fontSize: 14,
-    color: '#64748B',
-    marginBottom: 24,
+    color: THEME.textSecondary,
+    marginBottom: 22,
     lineHeight: 20,
+    fontWeight: '500',
   },
   inputGroup: { marginBottom: 18 },
-  label: { fontSize: 13, fontWeight: '600', color: '#334155', marginBottom: 6 },
+  label: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: THEME.ink,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: 6,
+  },
   input: {
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 8,
+    backgroundColor: THEME.surface,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    borderRadius: 4,
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontSize: 15,
-    color: '#0F172A',
+    fontWeight: '600',
+    color: THEME.ink,
   },
   charterInputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 8,
+    backgroundColor: THEME.surface,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    borderRadius: 4,
     paddingHorizontal: 12,
   },
   charterPrefix: {
     fontSize: 15,
-    fontWeight: '600',
-    color: '#64748B',
+    fontWeight: '800',
+    color: THEME.oliveDark,
     marginRight: 4,
   },
-  charterNumericInput: { flex: 1, paddingVertical: 12, fontSize: 15, color: '#0F172A' },
+  charterNumericInput: {
+    flex: 1,
+    paddingVertical: 12,
+    fontSize: 15,
+    fontWeight: '700',
+    color: THEME.ink,
+  },
   dropdownTrigger: {
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 8,
+    backgroundColor: THEME.surface,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    borderRadius: 4,
     paddingHorizontal: 14,
     paddingVertical: 12,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  dropdownTriggerText: { fontSize: 15, color: '#0F172A', fontWeight: '500' },
-  dropdownArrow: { fontSize: 11, color: '#64748B' },
+  dropdownTriggerText: { fontSize: 15, color: THEME.ink, fontWeight: '700' },
+  dropdownArrow: { fontSize: 11, color: THEME.textSecondary, fontWeight: '900' },
   dropdownMenu: {
     position: 'absolute',
     top: 74,
     left: 0,
     right: 0,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 8,
+    backgroundColor: THEME.surface,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    borderRadius: 4,
     overflow: 'hidden',
     zIndex: 99,
+    shadowColor: THEME.shadow,
+    shadowOffset: { width: 4, height: 4 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
   },
   dropdownItem: {
     paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
+    paddingVertical: 11,
+    borderBottomWidth: 1.5,
+    borderBottomColor: THEME.surfaceMuted,
   },
-  dropdownItemActive: { backgroundColor: '#EFF6FF' },
-  dropdownItemText: { fontSize: 14, color: '#334155' },
-  dropdownItemTextActive: { color: '#1D4ED8', fontWeight: '600' },
+  dropdownItemActive: { backgroundColor: THEME.oliveLight },
+  dropdownItemText: { fontSize: 14, color: THEME.ink, fontWeight: '600' },
+  dropdownItemTextActive: { color: THEME.oliveDark, fontWeight: '800' },
   buttonRow: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
     gap: 12,
-    marginTop: 12,
+    marginTop: 14,
   },
   cancelButton: {
+    backgroundColor: THEME.surfaceMuted,
     paddingVertical: 12,
     paddingHorizontal: 18,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
+    borderRadius: 4,
+    borderWidth: 2,
+    borderColor: THEME.border,
   },
-  cancelButtonText: { fontSize: 15, fontWeight: '600', color: '#475569' },
+  cancelButtonText: { fontSize: 14, fontWeight: '800', color: THEME.ink },
   submitButton: {
-    backgroundColor: '#1D4ED8',
+    backgroundColor: THEME.olive,
+    borderWidth: 2,
+    borderColor: THEME.border,
     paddingVertical: 12,
-    paddingHorizontal: 20,
-    borderRadius: 8,
+    paddingHorizontal: 22,
+    borderRadius: 4,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  submitButtonText: { fontSize: 15, fontWeight: '600', color: '#FFFFFF' },
-  pressed: { opacity: 0.85 },
-  disabled: { opacity: 0.6 },
+  submitButtonText: { fontSize: 14, fontWeight: '800', color: THEME.textOnDark },
 });

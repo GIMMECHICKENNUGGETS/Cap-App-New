@@ -1,69 +1,116 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
   Modal,
-  Pressable,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
+import { AnimatedButton } from '@/components/AnimatedButton';
+import {
+  CrossPlatformDateInput,
+  CrossPlatformTimeInput,
+} from '@/components/CrossPlatformDateTimeInput';
 import { showAppAlert } from '@/lib/notifications';
 import { supabase } from '@/lib/supabase';
-import {
-  AttendanceEvent,
-  EventResponse,
-  RsvpStatus,
-  SquadronMember,
-} from '@/types/squadron';
+import { THEME } from '@/lib/theme';
+import { AttendanceEvent, EventResponse, SquadronMember } from '@/types/squadron';
 
 interface AttendanceTabProps {
   squadronId: string;
   members?: SquadronMember[];
   currentUserId: string;
   isAdmin: boolean;
+  isDevUser?: boolean;
 }
 
-const RSVP_STYLE: Record<
-  RsvpStatus,
-  { label: string; bg: string; text: string; border: string }
-> = {
-  yes: { label: 'Yes', bg: '#DCFCE7', text: '#15803D', border: '#86EFAC' },
-  maybe: { label: 'Maybe', bg: '#FEF3C7', text: '#B45309', border: '#FCD34D' },
-  no: { label: 'No', bg: '#FEE2E2', text: '#B91C1C', border: '#FCA5A5' },
-  na: { label: 'N/A', bg: '#F1F5F9', text: '#475569', border: '#CBD5E1' },
-};
+const RSVP_OPTIONS: Array<{
+  value: EventResponse['status'];
+  label: string;
+  bg: string;
+  activeBg: string;
+  text: string;
+}> = [
+  {
+    value: 'yes',
+    label: 'Yes',
+    bg: THEME.mossLight,
+    activeBg: THEME.olive,
+    text: THEME.oliveDark,
+  },
+  {
+    value: 'no',
+    label: 'No',
+    bg: THEME.terracottaLight,
+    activeBg: THEME.terracotta,
+    text: THEME.terracottaDark,
+  },
+  {
+    value: 'maybe',
+    label: 'Maybe',
+    bg: THEME.ochreLight,
+    activeBg: THEME.ochreDark,
+    text: THEME.ochreDark,
+  },
+];
 
-const RSVP_OPTIONS: RsvpStatus[] = ['yes', 'maybe', 'no', 'na'];
+const formatYmd = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+    d.getDate()
+  ).padStart(2, '0')}`;
+
+const formatDisplayDate = (ymd: string) => {
+  const parts = ymd.split('-');
+  if (parts.length === 3) {
+    const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    if (!Number.isNaN(d.getTime())) {
+      return d.toLocaleDateString('en-US', {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      });
+    }
+  }
+  return ymd;
+};
 
 export default function AttendanceTab({
   squadronId,
   members = [],
   currentUserId,
   isAdmin,
+  isDevUser = false,
 }: AttendanceTabProps) {
+  const { width, height } = useWindowDimensions();
+  const isNarrow = width < 480;
   const safeMembers = Array.isArray(members) ? members : [];
+
   const [events, setEvents] = useState<AttendanceEvent[]>([]);
-  const [responsesByEvent, setResponsesByEvent] = useState<Record<string, EventResponse[]>>({});
+  const [responses, setResponses] = useState<EventResponse[]>([]);
   const [loading, setLoading] = useState(true);
-  const [updatingKey, setUpdatingKey] = useState<string | null>(null);
 
-  const [requestModalVisible, setRequestModalVisible] = useState(false);
+  const [modalVisible, setModalVisible] = useState(false);
   const [eventName, setEventName] = useState('');
-  const [eventDate, setEventDate] = useState('');
-  const [eventTime, setEventTime] = useState('');
-  const [invitees, setInvitees] = useState<Set<string>>(new Set());
-  const [submitting, setSubmitting] = useState(false);
+  const [eventDate, setEventDate] = useState(formatYmd(new Date()));
+  const [startTime, setStartTime] = useState('18:30');
+  const [endTime, setEndTime] = useState('20:30');
+  const [selectedInvitees, setSelectedInvitees] = useState<Set<string>>(new Set());
+  const [creating, setCreating] = useState(false);
 
+  const [updatingKey, setUpdatingKey] = useState<string | null>(null);
+  const [deletingEventId, setDeletingEventId] = useState<string | null>(null);
   const [confirmDeleteEvent, setConfirmDeleteEvent] = useState<AttendanceEvent | null>(null);
-  const [deleting, setDeleting] = useState(false);
 
   const currentMember = safeMembers.find((m) => m.user_id === currentUserId);
-  const canCreate = isAdmin || Boolean(currentMember?.can_create_events);
+  const canCreateEvents = isAdmin || Boolean(currentMember?.can_create_events);
 
-  const fetchAttendance = useCallback(async () => {
-    if (!currentUserId) return;
+  const fetchAttendanceData = useCallback(async () => {
     try {
       setLoading(true);
       const { data: evData, error: evErr } = await supabase
@@ -73,149 +120,178 @@ export default function AttendanceTab({
         .order('created_at', { ascending: false });
       if (evErr) throw evErr;
 
-      const list = Array.isArray(evData) ? evData : [];
-      if (list.length === 0) {
+      const loadedEvents = Array.isArray(evData) ? evData : [];
+      if (loadedEvents.length === 0) {
         setEvents([]);
-        setResponsesByEvent({});
+        setResponses([]);
         return;
       }
 
-      const eventIds = list.map((e) => e.id);
+      const eventIds = loadedEvents.map((e) => e.id);
       const { data: respData, error: respErr } = await supabase
         .from('squadron_event_responses')
         .select('*')
         .in('event_id', eventIds);
       if (respErr) throw respErr;
 
-      const grouped: Record<string, EventResponse[]> = {};
-      const invitedEventIds = new Set<string>();
-      (Array.isArray(respData) ? respData : []).forEach((r: EventResponse) => {
-        if (!grouped[r.event_id]) grouped[r.event_id] = [];
-        grouped[r.event_id].push(r);
-        if (r.user_id === currentUserId) invitedEventIds.add(r.event_id);
-      });
-
-      const visibleEvents = list.filter(
-        (ev) => ev.created_by === currentUserId || invitedEventIds.has(ev.id)
+      const loadedResponses = Array.isArray(respData) ? respData : [];
+      const visibleEvents = loadedEvents.filter(
+        (ev) =>
+          isDevUser ||
+          ev.created_by === currentUserId ||
+          loadedResponses.some(
+            (r) => r.event_id === ev.id && r.user_id === currentUserId
+          )
       );
+
       setEvents(visibleEvents);
-      setResponsesByEvent(grouped);
+      setResponses(loadedResponses);
     } catch (err: any) {
-      showAppAlert('Error', err?.message || 'Failed to load attendance events.', 'error');
+      showAppAlert('Error', err?.message || 'Failed to load attendance records.', 'error');
     } finally {
       setLoading(false);
     }
-  }, [squadronId, currentUserId]);
+  }, [squadronId, currentUserId, isDevUser]);
 
   useEffect(() => {
-    fetchAttendance();
-  }, [fetchAttendance]);
+    fetchAttendanceData();
+  }, [fetchAttendanceData]);
 
-  const handleUpdateRsvp = async (eventId: string, userId: string, status: RsvpStatus) => {
-    const key = `${eventId}:${userId}`;
-    try {
-      setUpdatingKey(key);
-      const { error } = await supabase
-        .from('squadron_event_responses')
-        .update({ status, updated_at: new Date().toISOString() })
-        .eq('event_id', eventId)
-        .eq('user_id', userId);
-      if (error) throw error;
-
-      setResponsesByEvent((prev) => ({
-        ...prev,
-        [eventId]: (prev[eventId] || []).map((r) =>
-          r.user_id === userId ? { ...r, status } : r
-        ),
-      }));
-    } catch (err: any) {
-      showAppAlert('Error', err?.message || 'Failed to update RSVP.', 'error');
-    } finally {
-      setUpdatingKey(null);
+  const toggleSelectAll = () => {
+    if (selectedInvitees.size === safeMembers.length) {
+      setSelectedInvitees(currentUserId ? new Set([currentUserId]) : new Set());
+    } else {
+      const next = new Set(safeMembers.map((m) => m.user_id));
+      if (currentUserId) next.add(currentUserId);
+      setSelectedInvitees(next);
     }
   };
 
-  const handleDeleteAttendance = async (eventId: string) => {
-    try {
-      setDeleting(true);
-      await supabase
-        .from('squadron_calendar_events')
-        .update({ attendance_event_id: null })
-        .eq('attendance_event_id', eventId);
-
-      const { error } = await supabase
-        .from('squadron_events')
-        .delete()
-        .eq('id', eventId);
-      if (error) throw error;
-
-      setEvents((prev) => prev.filter((e) => e.id !== eventId));
-      setConfirmDeleteEvent(null);
-      showAppAlert('Deleted', 'Attendance request deleted.', 'success');
-    } catch (err: any) {
-      showAppAlert('Error', err?.message || 'Failed to delete attendance request.', 'error');
-    } finally {
-      setDeleting(false);
-    }
-  };
-
-  const handleCreateAttendance = async () => {
-    if (!eventName.trim() || !eventDate.trim() || !eventTime.trim()) {
-      showAppAlert('Missing Fields', 'Please enter event name, date, and time.', 'error');
-      return;
-    }
-    if (invitees.size === 0) {
-      showAppAlert('No Invitees', 'Select at least one member to request attendance from.', 'error');
+  const handleCreateEvent = async () => {
+    if (!eventName.trim() || !eventDate.trim() || !startTime.trim()) {
+      showAppAlert(
+        'Missing Fields',
+        'Please fill out event name, date, and start time.',
+        'error'
+      );
       return;
     }
 
+    const inviteeSet = new Set(selectedInvitees);
+    if (currentUserId) inviteeSet.add(currentUserId);
+    if (inviteeSet.size === 0) {
+      showAppAlert(
+        'No Invitees Selected',
+        'Please select at least one squadron member to invite.',
+        'error'
+      );
+      return;
+    }
+
+    const combinedTime = endTime.trim()
+      ? `${startTime.trim()} - ${endTime.trim()}`
+      : startTime.trim();
+
     try {
-      setSubmitting(true);
-      const { data: created, error: evErr } = await supabase
+      setCreating(true);
+      const { data: created, error: createErr } = await supabase
         .from('squadron_events')
         .insert({
           squadron_id: squadronId,
           created_by: currentUserId,
           name: eventName.trim(),
-          event_date: eventDate.trim(),
-          event_time: eventTime.trim(),
+          event_date: formatDisplayDate(eventDate.trim()),
+          event_time: combinedTime,
         })
         .select()
         .single();
-      if (evErr) throw evErr;
+      if (createErr) throw createErr;
 
-      const rows = Array.from(invitees).map((uid) => ({
+      const respRows = Array.from(inviteeSet).map((uid) => ({
         event_id: created.id,
         user_id: uid,
         status: 'na',
       }));
-      const { data: respRows, error: respErr } = await supabase
+      const { data: insertedResps, error: respErr } = await supabase
         .from('squadron_event_responses')
-        .insert(rows)
+        .insert(respRows)
         .select();
       if (respErr) throw respErr;
 
       setEvents((prev) => [created, ...prev]);
-      setResponsesByEvent((prev) => ({
-        ...prev,
-        [created.id]: Array.isArray(respRows) ? respRows : [],
-      }));
-      setRequestModalVisible(false);
-      showAppAlert(
-        'Attendance Sent',
-        `Requested RSVP from ${invitees.size} member(s).`,
-        'success'
-      );
+      setResponses((prev) => [...prev, ...(insertedResps || [])]);
+      setModalVisible(false);
+      showAppAlert('Attendance Request Sent', `Created "${created.name}".`, 'success');
     } catch (err: any) {
-      showAppAlert('Error', err?.message || 'Failed to create attendance request.', 'error');
+      showAppAlert('Error', err?.message || 'Failed to create event.', 'error');
     } finally {
-      setSubmitting(false);
+      setCreating(false);
     }
   };
 
-  const getMemberName = (userId: string) => {
-    const member = safeMembers.find((m) => m.user_id === userId);
-    return member ? member.full_name : 'Squadron Member';
+  const handleSetResponse = async (
+    eventId: string,
+    userId: string,
+    status: EventResponse['status']
+  ) => {
+    const key = `${eventId}:${userId}`;
+    try {
+      setUpdatingKey(key);
+      const existing = responses.find(
+        (r) => r.event_id === eventId && r.user_id === userId
+      );
+
+      if (existing) {
+        const { error } = await supabase
+          .from('squadron_event_responses')
+          .update({ status })
+          .eq('event_id', eventId)
+          .eq('user_id', userId);
+        if (error) throw error;
+        setResponses((prev) =>
+          prev.map((r) =>
+            r.event_id === eventId && r.user_id === userId ? { ...r, status } : r
+          )
+        );
+      } else {
+        const { data: inserted, error } = await supabase
+          .from('squadron_event_responses')
+          .insert({ event_id: eventId, user_id: userId, status })
+          .select()
+          .single();
+        if (error) throw error;
+        if (inserted) {
+          setResponses((prev) => [...prev, inserted]);
+        }
+      }
+    } catch (err: any) {
+      showAppAlert('Error', err?.message || 'Could not update attendance.', 'error');
+    } finally {
+      setUpdatingKey(null);
+    }
+  };
+
+  const handleDeleteEvent = async (eventId: string) => {
+    try {
+      setDeletingEventId(eventId);
+      const { error } = await supabase
+        .from('squadron_events')
+        .delete()
+        .eq('id', eventId);
+      if (error) throw error;
+      setEvents((prev) => prev.filter((e) => e.id !== eventId));
+      setResponses((prev) => prev.filter((r) => r.event_id !== eventId));
+      setConfirmDeleteEvent(null);
+      showAppAlert('Deleted', 'Attendance sheet removed.', 'success');
+    } catch (err: any) {
+      showAppAlert(
+        'Error',
+        err?.message || 'Failed to delete attendance sheet.',
+        'error'
+      );
+    } finally {
+      setDeletingEventId(null);
+    }
   };
 
   return (
@@ -224,166 +300,182 @@ export default function AttendanceTab({
         <View style={{ flex: 1 }}>
           <Text style={styles.title}>Event Attendance</Text>
           <Text style={styles.subtitle}>
-            Attendance requests you were invited to or created.
+            {isDevUser
+              ? 'All attendance sheets in this squadron (Dev Access).'
+              : 'RSVP and review attendance for events you are part of.'}
           </Text>
         </View>
-        {canCreate && (
-          <Pressable
+        {canCreateEvents && (
+          <AnimatedButton
+            elevated
+            shadowOffset={3}
+            style={styles.createBtn}
             onPress={() => {
               setEventName('');
-              setEventDate('');
-              setEventTime('');
-              setInvitees(new Set(safeMembers.map((m) => m.user_id)));
-              setRequestModalVisible(true);
+              setEventDate(formatYmd(new Date()));
+              setStartTime('18:30');
+              setEndTime('20:30');
+              const allIds = new Set(safeMembers.map((m) => m.user_id));
+              if (currentUserId) allIds.add(currentUserId);
+              setSelectedInvitees(allIds);
+              setModalVisible(true);
             }}
-            style={({ pressed }) => [styles.createBtn, pressed && styles.pressed]}
           >
-            <Text style={styles.createBtnText}>+ Request Attendance</Text>
-          </Pressable>
+            <Text style={styles.createBtnText}>+ Quick RSVP Sheet</Text>
+          </AnimatedButton>
         )}
       </View>
 
       {loading ? (
         <View style={styles.centeredBox}>
-          <ActivityIndicator size="large" color="#1D4ED8" />
+          <ActivityIndicator size="large" color={THEME.olive} />
         </View>
       ) : events.length === 0 ? (
         <View style={styles.emptyCard}>
-          <Text style={styles.emptyTitle}>No Attendance Requests</Text>
+          <Text style={styles.emptyTitle}>No Attendance Requests Yet</Text>
           <Text style={styles.emptySubtitle}>
-            {canCreate
-              ? 'Request attendance from the Events tab or tap "+ Request Attendance" above.'
-              : 'Attendance RSVP requests affecting you will appear here.'}
+            {canCreateEvents
+              ? 'Request attendance from the Events tab or create a quick RSVP sheet above.'
+              : 'When attendance is requested for an event you are invited to, it will appear here.'}
           </Text>
         </View>
       ) : (
         events.map((ev) => {
-          const responses = responsesByEvent[ev.id] || [];
-          const myResponse = responses.find((r) => r.user_id === currentUserId);
+          const evResponses = responses.filter((r) => r.event_id === ev.id);
+          const myResponse = evResponses.find((r) => r.user_id === currentUserId);
+          const myStatus = myResponse?.status || 'na';
           const canDelete = isAdmin || ev.created_by === currentUserId;
-          const yesCount = responses.filter((r) => r.status === 'yes').length;
-          const maybeCount = responses.filter((r) => r.status === 'maybe').length;
-          const noCount = responses.filter((r) => r.status === 'no').length;
-          const naCount = responses.filter((r) => r.status === 'na').length;
+          const yesCount = evResponses.filter((r) => r.status === 'yes').length;
+          const noCount = evResponses.filter((r) => r.status === 'no').length;
+          const maybeCount = evResponses.filter((r) => r.status === 'maybe').length;
+          const naCount = evResponses.filter((r) => r.status === 'na').length;
+          const showMyRsvpStrip = Boolean(myResponse) || isDevUser;
 
           return (
-            <View key={ev.id} style={styles.eventCard}>
+            <View key={ev.id} style={[styles.eventCard, isNarrow && { padding: 14 }]}>
               <View style={styles.eventHeader}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.eventTitle}>{ev.name}</Text>
-                  <Text style={styles.eventMeta}>
+                  <Text style={styles.eventName}>{ev.name}</Text>
+                  <Text style={styles.eventDateTime}>
                     {ev.event_date} • {ev.event_time}
                   </Text>
                 </View>
                 {canDelete && (
-                  <Pressable
+                  <AnimatedButton
+                    elevated
+                    shadowOffset={2}
                     onPress={() => setConfirmDeleteEvent(ev)}
-                    style={({ pressed }) => [styles.deleteBtn, pressed && styles.pressed]}
+                    disabled={deletingEventId === ev.id}
+                    style={styles.deleteBtn}
                   >
-                    <Text style={styles.deleteBtnText}>Delete</Text>
-                  </Pressable>
+                    {deletingEventId === ev.id ? (
+                      <ActivityIndicator size="small" color={THEME.terracottaDark} />
+                    ) : (
+                      <Text style={styles.deleteBtnText}>Delete</Text>
+                    )}
+                  </AnimatedButton>
                 )}
               </View>
 
-              <View style={styles.countsRow}>
-                <Text style={[styles.countChip, { color: '#15803D', backgroundColor: '#DCFCE7' }]}>
-                  Yes: {yesCount}
-                </Text>
-                <Text style={[styles.countChip, { color: '#B45309', backgroundColor: '#FEF3C7' }]}>
-                  Maybe: {maybeCount}
-                </Text>
-                <Text style={[styles.countChip, { color: '#B91C1C', backgroundColor: '#FEE2E2' }]}>
-                  No: {noCount}
-                </Text>
-                <Text style={[styles.countChip, { color: '#475569', backgroundColor: '#F1F5F9' }]}>
-                  N/A: {naCount}
-                </Text>
+              <View style={styles.summaryStrip}>
+                <View style={[styles.summaryBadge, { backgroundColor: THEME.mossLight }]}>
+                  <Text style={[styles.summaryBadgeText, { color: THEME.oliveDark }]}>
+                    Yes: {yesCount}
+                  </Text>
+                </View>
+                <View
+                  style={[styles.summaryBadge, { backgroundColor: THEME.terracottaLight }]}
+                >
+                  <Text style={[styles.summaryBadgeText, { color: THEME.terracottaDark }]}>
+                    No: {noCount}
+                  </Text>
+                </View>
+                <View style={[styles.summaryBadge, { backgroundColor: THEME.ochreLight }]}>
+                  <Text style={[styles.summaryBadgeText, { color: THEME.ochreDark }]}>
+                    Maybe: {maybeCount}
+                  </Text>
+                </View>
+                <View
+                  style={[styles.summaryBadge, { backgroundColor: THEME.surfaceMuted }]}
+                >
+                  <Text style={[styles.summaryBadgeText, { color: THEME.textSecondary }]}>
+                    Awaiting: {naCount}
+                  </Text>
+                </View>
               </View>
 
-              {myResponse && (
-                <View style={styles.myRsvpBox}>
-                  <Text style={styles.myRsvpLabel}>Your Response:</Text>
-                  <View style={styles.statusButtonGroup}>
+              {showMyRsvpStrip && (
+                <View style={styles.myRsvpSection}>
+                  <Text style={styles.myRsvpLabel}>Your RSVP:</Text>
+                  <View style={styles.rsvpButtonsRow}>
                     {RSVP_OPTIONS.map((opt) => {
-                      const active = myResponse.status === opt;
-                      const theme = RSVP_STYLE[opt];
+                      const active = myStatus === opt.value;
                       const busy = updatingKey === `${ev.id}:${currentUserId}`;
                       return (
-                        <Pressable
-                          key={opt}
+                        <AnimatedButton
+                          key={opt.value}
+                          elevated
+                          shadowOffset={2}
                           disabled={busy}
-                          onPress={() => handleUpdateRsvp(ev.id, currentUserId, opt)}
-                          style={({ pressed }) => [
-                            styles.statusChoiceBtn,
-                            active && { backgroundColor: theme.bg, borderColor: theme.border },
-                            pressed && styles.pressed,
+                          onPress={() =>
+                            handleSetResponse(ev.id, currentUserId, opt.value)
+                          }
+                          style={[
+                            styles.rsvpChoiceBtn,
+                            { backgroundColor: active ? opt.activeBg : opt.bg },
                           ]}
                         >
                           <Text
                             style={[
-                              styles.statusChoiceText,
-                              active && { color: theme.text, fontWeight: '800' },
+                              styles.rsvpChoiceText,
+                              { color: active ? THEME.textOnDark : opt.text },
                             ]}
                           >
-                            {theme.label}
+                            {opt.label}
                           </Text>
-                        </Pressable>
+                        </AnimatedButton>
                       );
                     })}
                   </View>
                 </View>
               )}
 
-              <View style={styles.rosterList}>
-                {responses.map((resp) => {
-                  const theme = RSVP_STYLE[resp.status] || RSVP_STYLE.na;
-                  const canEditOther = isAdmin || resp.user_id === currentUserId;
+              <View style={styles.inviteesContainer}>
+                <Text style={styles.inviteesHeading}>
+                  Invited Personnel ({evResponses.length})
+                </Text>
+                {evResponses.map((resp) => {
+                  const member = safeMembers.find((m) => m.user_id === resp.user_id);
+                  const displayName = member ? member.full_name : 'Squadron Member';
                   return (
-                    <View key={resp.id || resp.user_id} style={styles.responseRow}>
-                      <Text style={styles.responderName} numberOfLines={1}>
-                        {getMemberName(resp.user_id)}
+                    <View
+                      key={`${resp.event_id}-${resp.user_id}`}
+                      style={styles.inviteeRow}
+                    >
+                      <Text style={styles.inviteeName} numberOfLines={2}>
+                        {displayName}
                       </Text>
-                      {canEditOther && resp.user_id !== currentUserId ? (
-                        <View style={styles.miniStatusRow}>
-                          {RSVP_OPTIONS.map((opt) => {
-                            const active = resp.status === opt;
-                            const optTheme = RSVP_STYLE[opt];
-                            return (
-                              <Pressable
-                                key={opt}
-                                onPress={() => handleUpdateRsvp(ev.id, resp.user_id, opt)}
-                                style={[
-                                  styles.miniStatusPill,
-                                  active && {
-                                    backgroundColor: optTheme.bg,
-                                    borderColor: optTheme.border,
-                                  },
-                                ]}
-                              >
-                                <Text
-                                  style={[
-                                    styles.miniStatusText,
-                                    active && { color: optTheme.text, fontWeight: '800' },
-                                  ]}
-                                >
-                                  {optTheme.label}
-                                </Text>
-                              </Pressable>
-                            );
-                          })}
-                        </View>
-                      ) : (
-                        <View
+                      <View
+                        style={[
+                          styles.statusPill,
+                          resp.status === 'yes' && styles.pillYes,
+                          resp.status === 'no' && styles.pillNo,
+                          resp.status === 'maybe' && styles.pillMaybe,
+                          resp.status === 'na' && styles.pillNa,
+                        ]}
+                      >
+                        <Text
                           style={[
-                            styles.statusBadge,
-                            { backgroundColor: theme.bg, borderColor: theme.border },
+                            styles.statusPillText,
+                            resp.status === 'yes' && styles.pillYesText,
+                            resp.status === 'no' && styles.pillNoText,
+                            resp.status === 'maybe' && styles.pillMaybeText,
+                            resp.status === 'na' && styles.pillNaText,
                           ]}
                         >
-                          <Text style={[styles.statusBadgeText, { color: theme.text }]}>
-                            {theme.label}
-                          </Text>
-                        </View>
-                      )}
+                          {resp.status === 'na' ? 'Awaiting' : resp.status.toUpperCase()}
+                        </Text>
+                      </View>
                     </View>
                   );
                 })}
@@ -396,115 +488,165 @@ export default function AttendanceTab({
       <Modal
         animationType="fade"
         transparent
-        visible={requestModalVisible}
-        onRequestClose={() => setRequestModalVisible(false)}
+        visible={modalVisible}
+        onRequestClose={() => setModalVisible(false)}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Request Attendance</Text>
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Event Name</Text>
-              <TextInput
-                style={styles.textInput}
-                value={eventName}
-                onChangeText={setEventName}
-                placeholder="e.g., Weekly Squadron Meeting"
-                placeholderTextColor="#94A3B8"
-              />
-            </View>
-            <View style={styles.twoColRow}>
-              <View style={[styles.inputGroup, { flex: 1 }]}>
-                <Text style={styles.inputLabel}>Date</Text>
-                <TextInput
-                  style={styles.textInput}
-                  value={eventDate}
-                  onChangeText={setEventDate}
-                  placeholder="Tue, Nov 24"
-                  placeholderTextColor="#94A3B8"
-                />
-              </View>
-              <View style={[styles.inputGroup, { flex: 1 }]}>
-                <Text style={styles.inputLabel}>Time</Text>
-                <TextInput
-                  style={styles.textInput}
-                  value={eventTime}
-                  onChangeText={setEventTime}
-                  placeholder="18:30 - 20:30"
-                  placeholderTextColor="#94A3B8"
-                />
-              </View>
-            </View>
-
-            <View style={styles.inviteHeaderRow}>
-              <Text style={styles.inputLabel}>
-                Invitees ({invitees.size}/{safeMembers.length})
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.modalOverlay}
+        >
+          <View
+            style={[
+              styles.modalCard,
+              { maxHeight: Math.max(400, 0.86 * height), padding: isNarrow ? 16 : 22 },
+            ]}
+          >
+            <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+              <Text style={styles.modalTitle}>Create Quick RSVP Sheet</Text>
+              <Text style={styles.modalSubtitle}>
+                Choose event details and who should receive this attendance sheet.
               </Text>
-              <Pressable
-                onPress={() => {
-                  if (invitees.size === safeMembers.length) {
-                    setInvitees(new Set());
-                  } else {
-                    setInvitees(new Set(safeMembers.map((m) => m.user_id)));
-                  }
-                }}
-              >
-                <Text style={styles.selectAllText}>
-                  {invitees.size === safeMembers.length && safeMembers.length > 0
-                    ? 'Clear All'
-                    : 'Select All'}
+
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Event Name</Text>
+                <TextInput
+                  style={styles.textInput}
+                  placeholder="e.g., Weekly Squadron Meeting, SAREX..."
+                  placeholderTextColor={THEME.textMuted}
+                  value={eventName}
+                  onChangeText={setEventName}
+                />
+              </View>
+
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Date</Text>
+                <CrossPlatformDateInput value={eventDate} onChange={setEventDate} />
+              </View>
+
+              <View style={[styles.twoColRow, styles.inputGroup]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.inputLabel}>Start Time</Text>
+                  <CrossPlatformTimeInput
+                    value={startTime}
+                    onChange={setStartTime}
+                    placeholder="18:30"
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.inputLabel}>End Time</Text>
+                  <CrossPlatformTimeInput
+                    value={endTime}
+                    onChange={setEndTime}
+                    placeholder="20:30"
+                  />
+                </View>
+              </View>
+
+              <View style={styles.inviteHeaderRow}>
+                <Text style={styles.inputLabel}>
+                  Invited Members ({selectedInvitees.size}/{safeMembers.length})
                 </Text>
-              </Pressable>
-            </View>
+                <AnimatedButton onPress={toggleSelectAll} style={styles.selectAllBtn}>
+                  <Text style={styles.selectAllText}>
+                    {selectedInvitees.size === safeMembers.length && safeMembers.length > 0
+                      ? 'Clear Others'
+                      : 'Select All'}
+                  </Text>
+                </AnimatedButton>
+              </View>
 
-            <ScrollView style={styles.inviteScrollBox}>
-              {safeMembers.map((member) => {
-                const checked = invitees.has(member.user_id);
-                return (
-                  <Pressable
-                    key={member.id || member.user_id}
-                    onPress={() => {
-                      setInvitees((prev) => {
-                        const next = new Set(prev);
-                        if (next.has(member.user_id)) {
-                          next.delete(member.user_id);
-                        } else {
-                          next.add(member.user_id);
-                        }
-                        return next;
-                      });
-                    }}
-                    style={[styles.inviteRow, checked && styles.inviteRowActive]}
-                  >
-                    <View style={[styles.checkbox, checked && styles.checkboxChecked]}>
-                      {checked && <Text style={styles.checkboxMark}>✓</Text>}
-                    </View>
-                    <Text style={styles.inviteName}>{member.full_name}</Text>
-                  </Pressable>
-                );
-              })}
+              <View style={styles.rosterListBox}>
+                {safeMembers.map((member) => {
+                  const isLocked = member.user_id === currentUserId;
+                  const isSelected = isLocked || selectedInvitees.has(member.user_id);
+                  return (
+                    <AnimatedButton
+                      key={member.id || member.user_id}
+                      disabled={isLocked}
+                      onPress={() => {
+                        if (isLocked) return;
+                        setSelectedInvitees((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(member.user_id)) {
+                            next.delete(member.user_id);
+                          } else {
+                            next.add(member.user_id);
+                          }
+                          if (currentUserId) next.add(currentUserId);
+                          return next;
+                        });
+                      }}
+                      style={[
+                        styles.inviteOptionRow,
+                        isSelected && !isLocked && styles.inviteOptionRowActive,
+                        isLocked && styles.inviteOptionRowLocked,
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.checkbox,
+                          isSelected && styles.checkboxChecked,
+                          isLocked && styles.checkboxLocked,
+                        ]}
+                      >
+                        {isSelected && <Text style={styles.checkboxMark}>✓</Text>}
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <View style={styles.inviteNameRow}>
+                          <Text
+                            style={[
+                              styles.inviteMemberName,
+                              isLocked && styles.inviteMemberNameLocked,
+                            ]}
+                          >
+                            {member.full_name}
+                          </Text>
+                          {isLocked && (
+                            <View style={styles.creatorLockPill}>
+                              <Text style={styles.creatorLockPillText}>
+                                You (Required)
+                              </Text>
+                            </View>
+                          )}
+                        </View>
+                        {Boolean(member.email) && (
+                          <Text style={styles.inviteMemberEmail} numberOfLines={1}>
+                            {member.email}
+                          </Text>
+                        )}
+                      </View>
+                    </AnimatedButton>
+                  );
+                })}
+              </View>
+
+              <View style={styles.modalFooter}>
+                <AnimatedButton
+                  elevated
+                  shadowOffset={2}
+                  style={styles.cancelBtn}
+                  onPress={() => setModalVisible(false)}
+                  disabled={creating}
+                >
+                  <Text style={styles.cancelBtnText}>Cancel</Text>
+                </AnimatedButton>
+                <AnimatedButton
+                  elevated
+                  shadowOffset={3}
+                  style={styles.submitBtn}
+                  onPress={handleCreateEvent}
+                  disabled={creating}
+                >
+                  {creating ? (
+                    <ActivityIndicator size="small" color={THEME.textOnDark} />
+                  ) : (
+                    <Text style={styles.submitBtnText}>Create Sheet</Text>
+                  )}
+                </AnimatedButton>
+              </View>
             </ScrollView>
-
-            <View style={styles.modalFooter}>
-              <Pressable
-                onPress={() => setRequestModalVisible(false)}
-                style={({ pressed }) => [styles.cancelBtn, pressed && styles.pressed]}
-              >
-                <Text style={styles.cancelBtnText}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                onPress={handleCreateAttendance}
-                disabled={submitting}
-                style={({ pressed }) => [styles.submitBtn, pressed && styles.pressed]}
-              >
-                {submitting ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                ) : (
-                  <Text style={styles.submitBtnText}>Send Request</Text>
-                )}
-              </Pressable>
-            </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       <Modal
@@ -515,28 +657,34 @@ export default function AttendanceTab({
       >
         <View style={styles.modalOverlay}>
           <View style={styles.confirmModalCard}>
-            <Text style={styles.modalTitle}>Delete Attendance Request</Text>
+            <Text style={styles.modalTitle}>Delete Attendance Sheet</Text>
             <Text style={styles.modalSubtitle}>
-              Delete &quot;{confirmDeleteEvent?.name}&quot; and all recorded responses?
+              Are you sure you want to delete &quot;{confirmDeleteEvent?.name}&quot;?
             </Text>
             <View style={styles.modalFooter}>
-              <Pressable
+              <AnimatedButton
+                elevated
+                shadowOffset={2}
                 onPress={() => setConfirmDeleteEvent(null)}
-                style={({ pressed }) => [styles.cancelBtn, pressed && styles.pressed]}
+                style={styles.cancelBtn}
               >
                 <Text style={styles.cancelBtnText}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => confirmDeleteEvent && handleDeleteAttendance(confirmDeleteEvent.id)}
-                disabled={deleting}
-                style={({ pressed }) => [styles.confirmDeleteBtn, pressed && styles.pressed]}
+              </AnimatedButton>
+              <AnimatedButton
+                elevated
+                shadowOffset={3}
+                onPress={() =>
+                  confirmDeleteEvent && handleDeleteEvent(confirmDeleteEvent.id)
+                }
+                disabled={Boolean(deletingEventId)}
+                style={styles.confirmDeleteBtn}
               >
-                {deleting ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                {deletingEventId ? (
+                  <ActivityIndicator size="small" color={THEME.textOnDark} />
                 ) : (
                   <Text style={styles.confirmDeleteBtnText}>Delete</Text>
                 )}
-              </Pressable>
+              </AnimatedButton>
             </View>
           </View>
         </View>
@@ -551,210 +699,287 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    gap: 12,
+    flexWrap: 'wrap',
+    gap: 10,
     marginBottom: 16,
   },
-  title: { fontSize: 18, fontWeight: '700', color: '#1E293B' },
-  subtitle: { fontSize: 13, color: '#64748B', marginTop: 2 },
+  title: { fontSize: 19, fontWeight: '900', color: THEME.ink },
+  subtitle: { fontSize: 13, fontWeight: '600', color: THEME.textSecondary, marginTop: 2 },
   createBtn: {
-    backgroundColor: '#1D4ED8',
+    backgroundColor: THEME.olive,
+    borderWidth: 2,
+    borderColor: THEME.border,
     paddingVertical: 10,
     paddingHorizontal: 14,
-    borderRadius: 8,
+    borderRadius: 4,
   },
-  createBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
+  createBtnText: { color: THEME.textOnDark, fontSize: 13, fontWeight: '800' },
   centeredBox: { paddingVertical: 40, alignItems: 'center' },
   emptyCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    padding: 32,
+    backgroundColor: THEME.surface,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    borderRadius: 6,
+    padding: 30,
     alignItems: 'center',
   },
-  emptyTitle: { fontSize: 15, fontWeight: '700', color: '#334155', marginBottom: 4 },
-  emptySubtitle: { fontSize: 13, color: '#64748B', textAlign: 'center' },
+  emptyTitle: { fontSize: 16, fontWeight: '900', color: THEME.ink, marginBottom: 4 },
+  emptySubtitle: { fontSize: 13, color: THEME.textSecondary, textAlign: 'center' },
   eventCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    padding: 16,
-    marginBottom: 14,
+    backgroundColor: THEME.surface,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    borderRadius: 6,
+    padding: 18,
+    marginBottom: 16,
+    shadowColor: THEME.shadow,
+    shadowOffset: { width: 3, height: 3 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
   },
   eventHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
     gap: 10,
-    marginBottom: 10,
-  },
-  eventTitle: { fontSize: 16, fontWeight: '700', color: '#0F172A' },
-  eventMeta: { fontSize: 13, color: '#64748B', marginTop: 2 },
-  deleteBtn: {
-    backgroundColor: '#FEF2F2',
-    borderWidth: 1,
-    borderColor: '#FECACA',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 6,
-  },
-  deleteBtnText: { fontSize: 12, fontWeight: '700', color: '#DC2626' },
-  countsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 12 },
-  countChip: {
-    fontSize: 11,
-    fontWeight: '700',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 5,
-    overflow: 'hidden',
-  },
-  myRsvpBox: {
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 10,
-    padding: 12,
     marginBottom: 12,
   },
-  myRsvpLabel: { fontSize: 12, fontWeight: '700', color: '#334155', marginBottom: 8 },
-  statusButtonGroup: { flexDirection: 'row', gap: 8 },
-  statusChoiceBtn: {
-    flex: 1,
-    paddingVertical: 8,
-    borderRadius: 7,
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
+  eventName: { fontSize: 17, fontWeight: '900', color: THEME.ink },
+  eventDateTime: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: THEME.oliveDark,
+    marginTop: 3,
   },
-  statusChoiceText: { fontSize: 12, fontWeight: '600', color: '#475569' },
-  rosterList: { borderTopWidth: 1, borderTopColor: '#F1F5F9', paddingTop: 6 },
-  responseRow: {
+  deleteBtn: {
+    backgroundColor: THEME.terracottaLight,
+    borderWidth: 1.5,
+    borderColor: THEME.border,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 4,
+  },
+  deleteBtnText: { fontSize: 12, fontWeight: '800', color: THEME.terracottaDark },
+  summaryStrip: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 },
+  summaryBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 4,
+    borderWidth: 1.5,
+    borderColor: THEME.border,
+  },
+  summaryBadgeText: { fontSize: 12, fontWeight: '800' },
+  myRsvpSection: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F8FAFC',
+    flexWrap: 'wrap',
+    gap: 10,
+    backgroundColor: THEME.surfaceMuted,
+    padding: 12,
+    borderRadius: 4,
+    borderWidth: 1.5,
+    borderColor: THEME.border,
+    marginBottom: 14,
   },
-  responderName: { fontSize: 13, fontWeight: '600', color: '#1E293B', flex: 1 },
-  statusBadge: {
-    borderWidth: 1,
+  myRsvpLabel: { fontSize: 13, fontWeight: '800', color: THEME.ink },
+  rsvpButtonsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  rsvpChoiceBtn: {
+    paddingHorizontal: 13,
+    paddingVertical: 7,
+    borderRadius: 4,
+    borderWidth: 2,
+    borderColor: THEME.border,
+  },
+  rsvpChoiceText: { fontSize: 12, fontWeight: '900' },
+  inviteesContainer: {
+    borderTopWidth: 1.5,
+    borderTopColor: THEME.surfaceMuted,
+    paddingTop: 12,
+  },
+  inviteesHeading: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: THEME.textSecondary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: 8,
+  },
+  inviteeRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 7,
+  },
+  inviteeName: { fontSize: 14, color: THEME.ink, fontWeight: '700', flex: 1 },
+  statusPill: {
     paddingHorizontal: 9,
     paddingVertical: 3,
-    borderRadius: 6,
+    borderRadius: 4,
+    borderWidth: 1.5,
+    borderColor: THEME.border,
+    flexShrink: 0,
   },
-  statusBadgeText: { fontSize: 11, fontWeight: '700' },
-  miniStatusRow: { flexDirection: 'row', gap: 4 },
-  miniStatusPill: {
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-    borderRadius: 5,
-  },
-  miniStatusText: { fontSize: 10, fontWeight: '600', color: '#475569' },
+  pillYes: { backgroundColor: THEME.mossLight },
+  pillYesText: { color: THEME.oliveDark },
+  pillNo: { backgroundColor: THEME.terracottaLight },
+  pillNoText: { color: THEME.terracottaDark },
+  pillMaybe: { backgroundColor: THEME.ochreLight },
+  pillMaybeText: { color: THEME.ochreDark },
+  pillNa: { backgroundColor: THEME.surfaceMuted },
+  pillNaText: { color: THEME.textSecondary },
+  statusPillText: { fontSize: 11, fontWeight: '800' },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.55)',
+    backgroundColor: 'rgba(31, 36, 29, 0.62)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 20,
+    padding: 14,
   },
   modalCard: {
     width: '100%',
     maxWidth: 460,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
+    backgroundColor: THEME.surface,
+    borderRadius: 6,
     padding: 20,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderWidth: 2.5,
+    borderColor: THEME.border,
+    shadowColor: THEME.shadow,
+    shadowOffset: { width: 6, height: 6 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
   },
   confirmModalCard: {
     width: '100%',
     maxWidth: 400,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
+    backgroundColor: THEME.surface,
+    borderRadius: 6,
     padding: 20,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderWidth: 2.5,
+    borderColor: THEME.border,
+    shadowColor: THEME.shadow,
+    shadowOffset: { width: 6, height: 6 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
   },
-  modalTitle: { fontSize: 17, fontWeight: '700', color: '#0F172A', marginBottom: 6 },
-  modalSubtitle: { fontSize: 13, color: '#64748B', marginBottom: 16 },
+  modalTitle: { fontSize: 18, fontWeight: '900', color: THEME.ink, marginBottom: 4 },
+  modalSubtitle: { fontSize: 13, color: THEME.textSecondary, marginBottom: 16 },
   inputGroup: { marginBottom: 12 },
   twoColRow: { flexDirection: 'row', gap: 10 },
-  inputLabel: { fontSize: 12, fontWeight: '700', color: '#334155', marginBottom: 5 },
+  inputLabel: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: THEME.ink,
+    textTransform: 'uppercase',
+    marginBottom: 6,
+  },
   textInput: {
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 8,
+    backgroundColor: THEME.surface,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    borderRadius: 4,
     paddingHorizontal: 12,
-    paddingVertical: 9,
-    fontSize: 14,
-    color: '#0F172A',
+    paddingVertical: 10,
+    fontSize: 15,
+    fontWeight: '600',
+    color: THEME.ink,
   },
   inviteHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    marginTop: 4,
     marginBottom: 6,
   },
-  selectAllText: { fontSize: 12, fontWeight: '600', color: '#1D4ED8' },
-  inviteScrollBox: {
-    maxHeight: 170,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 8,
-    marginBottom: 16,
+  selectAllBtn: {
+    backgroundColor: THEME.surfaceMuted,
+    borderWidth: 1.5,
+    borderColor: THEME.border,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 3,
   },
-  inviteRow: {
+  selectAllText: { fontSize: 11, fontWeight: '800', color: THEME.oliveDark },
+  rosterListBox: {
+    borderWidth: 2,
+    borderColor: THEME.border,
+    borderRadius: 4,
+    marginBottom: 16,
+    backgroundColor: THEME.surface,
+    overflow: 'hidden',
+  },
+  inviteOptionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingVertical: 9,
+    paddingVertical: 10,
     paddingHorizontal: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
+    borderBottomWidth: 1.5,
+    borderBottomColor: THEME.surfaceMuted,
   },
-  inviteRowActive: { backgroundColor: '#EFF6FF' },
+  inviteOptionRowActive: { backgroundColor: THEME.oliveLight },
+  inviteOptionRowLocked: { backgroundColor: THEME.surfaceMuted },
   checkbox: {
-    width: 18,
-    height: 18,
-    borderRadius: 4,
-    borderWidth: 1.5,
-    borderColor: '#94A3B8',
+    width: 19,
+    height: 19,
+    borderRadius: 3,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    backgroundColor: THEME.surface,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
-  checkboxChecked: { backgroundColor: '#1D4ED8', borderColor: '#1D4ED8' },
-  checkboxMark: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
-  inviteName: { fontSize: 14, fontWeight: '600', color: '#0F172A' },
+  checkboxChecked: { backgroundColor: THEME.olive },
+  checkboxLocked: { backgroundColor: THEME.slate },
+  checkboxMark: { color: THEME.textOnDark, fontSize: 12, fontWeight: '900' },
+  inviteNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  inviteMemberName: { fontSize: 14, fontWeight: '800', color: THEME.ink },
+  inviteMemberNameLocked: { color: THEME.textSecondary },
+  creatorLockPill: {
+    backgroundColor: THEME.ochreLight,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 3,
+  },
+  creatorLockPillText: { fontSize: 10, fontWeight: '800', color: THEME.ink },
+  inviteMemberEmail: { fontSize: 11, fontWeight: '600', color: THEME.textMuted },
   modalFooter: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10 },
   cancelBtn: {
-    paddingVertical: 9,
+    backgroundColor: THEME.surfaceMuted,
+    paddingVertical: 10,
     paddingHorizontal: 14,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
+    borderRadius: 4,
+    borderWidth: 2,
+    borderColor: THEME.border,
   },
-  cancelBtnText: { fontSize: 13, fontWeight: '600', color: '#475569' },
+  cancelBtnText: { fontSize: 14, fontWeight: '800', color: THEME.ink },
   submitBtn: {
-    backgroundColor: '#1D4ED8',
-    paddingVertical: 9,
-    paddingHorizontal: 16,
-    borderRadius: 8,
+    backgroundColor: THEME.olive,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    paddingVertical: 10,
+    paddingHorizontal: 18,
+    borderRadius: 4,
+    alignItems: 'center',
   },
-  submitBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
+  submitBtnText: { color: THEME.textOnDark, fontSize: 14, fontWeight: '800' },
   confirmDeleteBtn: {
-    backgroundColor: '#DC2626',
-    paddingVertical: 9,
-    paddingHorizontal: 16,
-    borderRadius: 8,
+    backgroundColor: THEME.terracotta,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    paddingVertical: 10,
+    paddingHorizontal: 18,
+    borderRadius: 4,
+    alignItems: 'center',
   },
-  confirmDeleteBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
-  pressed: { opacity: 0.8 },
+  confirmDeleteBtnText: { color: THEME.textOnDark, fontSize: 14, fontWeight: '800' },
 });

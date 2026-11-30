@@ -2,14 +2,15 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
-  Pressable,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { AnimatedButton } from '@/components/AnimatedButton';
 import { copyJoinCode, showAppAlert } from '@/lib/notifications';
 import { supabase } from '@/lib/supabase';
+import { DEV_USER_ID, THEME } from '@/lib/theme';
 import { Squadron, SquadronMember, StreamPost } from '@/types/squadron';
 
 interface StreamTabProps {
@@ -20,6 +21,7 @@ interface StreamTabProps {
   members?: SquadronMember[];
   currentUserId: string;
   isAdmin: boolean;
+  isDevUser?: boolean;
 }
 
 export default function StreamTab({
@@ -113,6 +115,9 @@ export default function StreamTab({
   };
 
   const getAuthorInfo = (authorId: string) => {
+    if (authorId === DEV_USER_ID) {
+      return { name: 'Dev Command', isAdminAuthor: true };
+    }
     const member = safeMembers.find((m) => m.user_id === authorId);
     return member
       ? { name: member.full_name, isAdminAuthor: member.role === 'admin' }
@@ -136,7 +141,7 @@ export default function StreamTab({
   const charter = squadron?.charter_number || '';
   const stateOrWing = squadron?.state?.trim() || squadron?.wing?.trim() || '';
   const subtitleText =
-    stateOrWing && charter ? `${stateOrWing}-${charter}` : charter || stateOrWing;
+    stateOrWing && charter ? `${stateOrWing} • ${charter}` : charter || stateOrWing;
   const joinCode = squadron?.join_code || squadron?.code || squadron?.invite_code || '';
 
   return (
@@ -144,64 +149,65 @@ export default function StreamTab({
       <View style={styles.banner}>
         <View style={styles.bannerTopRow}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.bannerOverline}>CIVIL AIR PATROL • SQUADRON STREAM</Text>
+            <Text style={styles.bannerOverline}>CIVIL AIR PATROL • SQUADRON BULLETIN</Text>
             <Text style={styles.bannerTitle}>{bannerTitle}</Text>
             {Boolean(subtitleText) && (
-              <Text style={styles.bannerSubtitle}>Charter {subtitleText}</Text>
+              <Text style={styles.bannerSubtitle}>{subtitleText}</Text>
             )}
           </View>
           {Boolean(joinCode) && (
-            <Pressable
+            <AnimatedButton
+              elevated
+              shadowOffset={3}
               onPress={() => copyJoinCode(joinCode)}
-              style={({ pressed }) => [styles.bannerCodePill, pressed && styles.pressed]}
+              style={styles.bannerCodeBlock}
             >
-              <Text style={styles.bannerCodeLabel}>UNIT CODE</Text>
+              <Text style={styles.bannerCodeLabel}>UNIT CODE • TAP TO COPY</Text>
               <Text style={styles.bannerCodeValue}>{joinCode}</Text>
-            </Pressable>
+            </AnimatedButton>
           )}
         </View>
       </View>
 
       <View style={styles.composerCard}>
+        <Text style={styles.composerLabel}>POST ANNOUNCEMENT</Text>
         <TextInput
           style={styles.composerInput}
-          placeholder="Announce something to your squadron..."
-          placeholderTextColor="#94A3B8"
+          placeholder="Write uniform reminders, meeting updates, or cadet notes..."
+          placeholderTextColor={THEME.textMuted}
           multiline
           value={draft}
           onChangeText={setDraft}
         />
         <View style={styles.composerFooter}>
           <Text style={styles.composerHint}>
-            Posting triggers a stream ping to squadron members
+            Sends a live alert to active squadron members
           </Text>
-          <Pressable
-            style={({ pressed }) => [
-              styles.postButton,
-              (!draft.trim() || posting) && styles.disabled,
-              pressed && styles.pressed,
-            ]}
+          <AnimatedButton
+            elevated
+            shadowOffset={3}
+            style={styles.postButton}
             onPress={handlePost}
             disabled={!draft.trim() || posting}
           >
             {posting ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
+              <ActivityIndicator size="small" color={THEME.textOnDark} />
             ) : (
-              <Text style={styles.postButtonText}>Post</Text>
+              <Text style={styles.postButtonText}>Post to Stream</Text>
             )}
-          </Pressable>
+          </AnimatedButton>
         </View>
       </View>
 
       {loading ? (
         <View style={styles.centeredBox}>
-          <ActivityIndicator size="large" color="#1A73E8" />
+          <ActivityIndicator size="large" color={THEME.olive} />
         </View>
       ) : posts.length === 0 ? (
         <View style={styles.emptyCard}>
-          <Text style={styles.emptyTitle}>No announcements yet</Text>
+          <Text style={styles.emptyTitle}>No announcements posted yet</Text>
           <Text style={styles.emptySubtitle}>
-            Share meeting updates, uniform reminders, or squadron news above.
+            Share weekly meeting notes, uniform of the day, or safety briefings above.
           </Text>
         </View>
       ) : (
@@ -223,24 +229,26 @@ export default function StreamTab({
                     </Text>
                     {author.isAdminAuthor && (
                       <View style={styles.adminTag}>
-                        <Text style={styles.adminTagText}>Admin</Text>
+                        <Text style={styles.adminTagText}>COMMAND</Text>
                       </View>
                     )}
                   </View>
                   <Text style={styles.postDate}>{formatTimestamp(post.created_at)}</Text>
                 </View>
                 {canDelete && (
-                  <Pressable
+                  <AnimatedButton
+                    elevated
+                    shadowOffset={2}
                     onPress={() => setConfirmPost(post)}
                     disabled={deletingId === post.id}
-                    style={({ pressed }) => [styles.deletePostBtn, pressed && styles.pressed]}
+                    style={styles.deletePostBtn}
                   >
                     {deletingId === post.id ? (
-                      <ActivityIndicator size="small" color="#DC2626" />
+                      <ActivityIndicator size="small" color={THEME.terracottaDark} />
                     ) : (
                       <Text style={styles.deletePostBtnText}>Delete</Text>
                     )}
-                  </Pressable>
+                  </AnimatedButton>
                 )}
               </View>
               <Text style={styles.postContent}>{post.content}</Text>
@@ -259,26 +267,30 @@ export default function StreamTab({
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Delete Stream Message</Text>
             <Text style={styles.modalSubtitle}>
-              Are you sure you want to delete this announcement? This cannot be undone.
+              Are you sure you want to remove this announcement? This cannot be undone.
             </Text>
             <View style={styles.modalFooter}>
-              <Pressable
+              <AnimatedButton
+                elevated
+                shadowOffset={2}
                 onPress={() => setConfirmPost(null)}
-                style={({ pressed }) => [styles.cancelBtn, pressed && styles.pressed]}
+                style={styles.cancelBtn}
               >
                 <Text style={styles.cancelBtnText}>Cancel</Text>
-              </Pressable>
-              <Pressable
+              </AnimatedButton>
+              <AnimatedButton
+                elevated
+                shadowOffset={3}
                 onPress={() => confirmPost && handleDeletePost(confirmPost.id)}
                 disabled={Boolean(deletingId)}
-                style={({ pressed }) => [styles.confirmDeleteBtn, pressed && styles.pressed]}
+                style={styles.confirmDeleteBtn}
               >
                 {deletingId ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <ActivityIndicator size="small" color={THEME.textOnDark} />
                 ) : (
                   <Text style={styles.confirmDeleteBtnText}>Delete</Text>
                 )}
-              </Pressable>
+              </AnimatedButton>
             </View>
           </View>
         </View>
@@ -290,61 +302,89 @@ export default function StreamTab({
 const styles = StyleSheet.create({
   container: { width: '100%' },
   banner: {
-    backgroundColor: '#1A73E8',
-    borderRadius: 14,
+    backgroundColor: THEME.olive,
+    borderRadius: 6,
+    borderWidth: 2.5,
+    borderColor: THEME.border,
     padding: 20,
     marginBottom: 16,
+    shadowColor: THEME.shadow,
+    shadowOffset: { width: 4, height: 4 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
   },
   bannerTopRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
-    gap: 12,
+    gap: 14,
   },
   bannerOverline: {
-    color: '#D2E3FC',
+    color: THEME.ochreLight,
     fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 1,
+    fontWeight: '800',
+    letterSpacing: 1.1,
     marginBottom: 4,
   },
-  bannerTitle: { color: '#FFFFFF', fontSize: 22, fontWeight: '800' },
-  bannerSubtitle: { color: '#E8F0FE', fontSize: 13, fontWeight: '500', marginTop: 3 },
-  bannerCodePill: {
-    backgroundColor: 'rgba(255, 255, 255, 0.16)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.32)',
-    borderRadius: 10,
+  bannerTitle: { color: THEME.textOnDark, fontSize: 23, fontWeight: '900' },
+  bannerSubtitle: {
+    color: THEME.oliveLight,
+    fontSize: 13,
+    fontWeight: '700',
+    marginTop: 4,
+  },
+  bannerCodeBlock: {
+    backgroundColor: THEME.ochre,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    borderRadius: 4,
     paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingVertical: 9,
     alignItems: 'center',
   },
   bannerCodeLabel: {
-    color: '#D2E3FC',
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 1,
+    color: THEME.ink,
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.8,
   },
   bannerCodeValue: {
-    color: '#FFFFFF',
-    fontSize: 17,
-    fontWeight: '800',
-    letterSpacing: 2,
+    color: THEME.ink,
+    fontSize: 18,
+    fontWeight: '900',
+    letterSpacing: 2.2,
     marginTop: 2,
   },
   composerCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#E0E4E8',
-    padding: 14,
-    marginBottom: 16,
+    backgroundColor: THEME.surface,
+    borderRadius: 6,
+    borderWidth: 2.5,
+    borderColor: THEME.border,
+    padding: 16,
+    marginBottom: 18,
+    shadowColor: THEME.shadow,
+    shadowOffset: { width: 4, height: 4 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+  },
+  composerLabel: {
+    fontSize: 11,
+    fontWeight: '900',
+    color: THEME.oliveDark,
+    letterSpacing: 0.8,
+    marginBottom: 8,
   },
   composerInput: {
-    minHeight: 68,
+    minHeight: 74,
     fontSize: 15,
-    color: '#202124',
+    fontWeight: '500',
+    color: THEME.ink,
+    backgroundColor: THEME.surfaceMuted,
+    borderWidth: 1.5,
+    borderColor: THEME.borderMuted,
+    borderRadius: 4,
+    padding: 12,
     textAlignVertical: 'top',
   },
   composerFooter: {
@@ -352,80 +392,87 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: 8,
-    marginTop: 10,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: '#F1F3F4',
+    gap: 10,
+    marginTop: 12,
   },
-  composerHint: { fontSize: 11, color: '#5F6368', flex: 1 },
+  composerHint: { fontSize: 12, fontWeight: '600', color: THEME.textMuted, flex: 1 },
   postButton: {
-    backgroundColor: '#1A73E8',
-    paddingHorizontal: 20,
-    paddingVertical: 9,
-    borderRadius: 20,
-    minWidth: 76,
+    backgroundColor: THEME.olive,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 4,
+    minWidth: 120,
     alignItems: 'center',
   },
-  postButtonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '600' },
+  postButtonText: { color: THEME.textOnDark, fontSize: 13, fontWeight: '800' },
   centeredBox: { paddingVertical: 40, alignItems: 'center' },
   emptyCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#E0E4E8',
+    backgroundColor: THEME.surface,
+    borderRadius: 6,
+    borderWidth: 2,
+    borderColor: THEME.border,
     padding: 32,
     alignItems: 'center',
   },
-  emptyTitle: { fontSize: 16, fontWeight: '700', color: '#202124', marginBottom: 4 },
-  emptySubtitle: { fontSize: 13, color: '#5F6368', textAlign: 'center' },
+  emptyTitle: { fontSize: 16, fontWeight: '900', color: THEME.ink, marginBottom: 4 },
+  emptySubtitle: { fontSize: 13, color: THEME.textSecondary, textAlign: 'center' },
   postCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#E0E4E8',
+    backgroundColor: THEME.surface,
+    borderRadius: 6,
+    borderWidth: 2,
+    borderColor: THEME.border,
     padding: 16,
-    marginBottom: 12,
+    marginBottom: 14,
+    shadowColor: THEME.shadow,
+    shadowOffset: { width: 3, height: 3 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
   },
   postHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 10,
+    marginBottom: 12,
     gap: 10,
   },
   avatar: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: '#E8F0FE',
+    width: 40,
+    height: 40,
+    borderRadius: 4,
+    backgroundColor: THEME.oliveLight,
+    borderWidth: 2,
+    borderColor: THEME.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  avatarText: { color: '#1967D2', fontSize: 15, fontWeight: '700' },
+  avatarText: { color: THEME.oliveDark, fontSize: 16, fontWeight: '900' },
   postMeta: { flex: 1 },
   authorRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  authorName: { fontSize: 14, fontWeight: '700', color: '#202124', flexShrink: 1 },
+  authorName: { fontSize: 15, fontWeight: '800', color: THEME.ink, flexShrink: 1 },
   adminTag: {
-    backgroundColor: '#FEF7E0',
+    backgroundColor: THEME.ochreLight,
+    borderWidth: 1.5,
+    borderColor: THEME.border,
     paddingHorizontal: 7,
     paddingVertical: 2,
-    borderRadius: 4,
+    borderRadius: 3,
   },
-  adminTagText: { color: '#B06000', fontSize: 10, fontWeight: '700' },
-  postDate: { fontSize: 12, color: '#5F6368', marginTop: 1 },
+  adminTagText: { color: THEME.ochreDark, fontSize: 10, fontWeight: '900' },
+  postDate: { fontSize: 12, fontWeight: '600', color: THEME.textMuted, marginTop: 2 },
   deletePostBtn: {
-    backgroundColor: '#FCE8E6',
-    borderWidth: 1,
-    borderColor: '#F6AEA9',
+    backgroundColor: THEME.terracottaLight,
+    borderWidth: 1.5,
+    borderColor: THEME.border,
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 6,
+    borderRadius: 4,
   },
-  deletePostBtnText: { fontSize: 12, fontWeight: '700', color: '#C5221F' },
-  postContent: { fontSize: 14, lineHeight: 21, color: '#3C4043' },
+  deletePostBtnText: { fontSize: 12, fontWeight: '800', color: THEME.terracottaDark },
+  postContent: { fontSize: 15, lineHeight: 22, color: THEME.ink, fontWeight: '500' },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(32, 33, 36, 0.55)',
+    backgroundColor: 'rgba(31, 36, 29, 0.62)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
@@ -433,30 +480,35 @@ const styles = StyleSheet.create({
   modalCard: {
     width: '100%',
     maxWidth: 400,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: '#E0E4E8',
+    backgroundColor: THEME.surface,
+    borderRadius: 6,
+    padding: 22,
+    borderWidth: 2.5,
+    borderColor: THEME.border,
+    shadowColor: THEME.shadow,
+    shadowOffset: { width: 6, height: 6 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
   },
-  modalTitle: { fontSize: 17, fontWeight: '700', color: '#202124', marginBottom: 6 },
-  modalSubtitle: { fontSize: 13, color: '#5F6368', marginBottom: 16 },
+  modalTitle: { fontSize: 18, fontWeight: '900', color: THEME.ink, marginBottom: 6 },
+  modalSubtitle: { fontSize: 13, color: THEME.textSecondary, marginBottom: 18 },
   modalFooter: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10 },
   cancelBtn: {
+    backgroundColor: THEME.surfaceMuted,
     paddingVertical: 9,
     paddingHorizontal: 14,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#DADCE0',
+    borderRadius: 4,
+    borderWidth: 2,
+    borderColor: THEME.border,
   },
-  cancelBtnText: { fontSize: 13, fontWeight: '600', color: '#5F6368' },
+  cancelBtnText: { fontSize: 13, fontWeight: '800', color: THEME.ink },
   confirmDeleteBtn: {
-    backgroundColor: '#D93025',
+    backgroundColor: THEME.terracotta,
+    borderWidth: 2,
+    borderColor: THEME.border,
     paddingVertical: 9,
     paddingHorizontal: 16,
-    borderRadius: 8,
+    borderRadius: 4,
   },
-  confirmDeleteBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
-  pressed: { opacity: 0.8 },
-  disabled: { opacity: 0.55 },
+  confirmDeleteBtnText: { color: THEME.textOnDark, fontSize: 13, fontWeight: '800' },
 });

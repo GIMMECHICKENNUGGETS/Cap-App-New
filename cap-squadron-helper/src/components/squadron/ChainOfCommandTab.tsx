@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Modal,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -11,8 +10,10 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import { AnimatedButton } from '@/components/AnimatedButton';
 import { showAppAlert } from '@/lib/notifications';
 import { supabase } from '@/lib/supabase';
+import { THEME } from '@/lib/theme';
 import { ChainNode, Squadron, SquadronMember } from '@/types/squadron';
 
 interface ChainOfCommandTabProps {
@@ -24,7 +25,7 @@ interface ChainOfCommandTabProps {
 }
 
 const PAN_THRESHOLD = 6;
-const LINE_COLOR = '#64748B';
+const LINE_COLOR = THEME.oliveDark;
 
 const PRESET_BILLETS = [
   'Squadron Commander',
@@ -267,17 +268,16 @@ export default function ChainOfCommandTab({
                 {...(Platform.OS === 'web' ? { onMouseDown: stopEventPropagation } : {})}
               >
                 {canAlignVertically && (
-                  <Pressable
+                  <AnimatedButton
                     onPress={(e) => {
                       stopEventPropagation(e);
                       void handleToggleSubordinatesLayout(node);
                     }}
-                    style={({ pressed }) => [
+                    style={[
                       styles.nodeMiniBtn,
                       isVerticalStack
                         ? styles.nodeMiniLayoutActiveBtn
                         : styles.nodeMiniLayoutBtn,
-                      pressed && styles.pressed,
                     ]}
                   >
                     <Text
@@ -289,48 +289,37 @@ export default function ChainOfCommandTab({
                     >
                       {isVerticalStack ? '↔ Align Horizontally' : '↕ Align Vertically'}
                     </Text>
-                  </Pressable>
+                  </AnimatedButton>
                 )}
                 {isAdmin && (
                   <>
-                    <Pressable
+                    <AnimatedButton
                       onPress={(e) => {
                         stopEventPropagation(e);
                         openAddModal(node.id);
                       }}
-                      style={({ pressed }) => [
-                        styles.nodeMiniBtn,
-                        styles.nodeMiniAddBtn,
-                        pressed && styles.pressed,
-                      ]}
+                      style={[styles.nodeMiniBtn, styles.nodeMiniAddBtn]}
                     >
                       <Text style={styles.nodeMiniAddText}>+ Subordinate</Text>
-                    </Pressable>
-                    <Pressable
+                    </AnimatedButton>
+                    <AnimatedButton
                       onPress={(e) => {
                         stopEventPropagation(e);
                         openEditModal(node);
                       }}
-                      style={({ pressed }) => [
-                        styles.nodeMiniBtn,
-                        pressed && styles.pressed,
-                      ]}
+                      style={styles.nodeMiniBtn}
                     >
                       <Text style={styles.nodeMiniBtnText}>Assign / Edit</Text>
-                    </Pressable>
-                    <Pressable
+                    </AnimatedButton>
+                    <AnimatedButton
                       onPress={(e) => {
                         stopEventPropagation(e);
                         handleRemoveNode(node.id);
                       }}
-                      style={({ pressed }) => [
-                        styles.nodeMiniBtn,
-                        styles.nodeMiniDeleteBtn,
-                        pressed && styles.pressed,
-                      ]}
+                      style={[styles.nodeMiniBtn, styles.nodeMiniDeleteBtn]}
                     >
                       <Text style={styles.nodeMiniDeleteText}>Remove</Text>
-                    </Pressable>
+                    </AnimatedButton>
                   </>
                 )}
               </View>
@@ -418,20 +407,20 @@ export default function ChainOfCommandTab({
         </View>
         <View style={styles.headerControls}>
           <View style={styles.zoomBar}>
-            <Pressable
+            <AnimatedButton
               onPress={() => setZoom((z) => clampZoom(Number((z - 0.15).toFixed(2))))}
               style={styles.zoomBtn}
             >
               <Text style={styles.zoomBtnText}>−</Text>
-            </Pressable>
+            </AnimatedButton>
             <Text style={styles.zoomPercent}>{Math.round(zoom * 100)}%</Text>
-            <Pressable
+            <AnimatedButton
               onPress={() => setZoom((z) => clampZoom(Number((z + 0.15).toFixed(2))))}
               style={styles.zoomBtn}
             >
               <Text style={styles.zoomBtnText}>+</Text>
-            </Pressable>
-            <Pressable
+            </AnimatedButton>
+            <AnimatedButton
               onPress={() => {
                 setZoom(isMobileLayout ? 0.85 : 1);
                 setPan({ x: 0, y: 0 });
@@ -439,23 +428,25 @@ export default function ChainOfCommandTab({
               style={styles.resetZoomBtn}
             >
               <Text style={styles.resetZoomText}>Reset</Text>
-            </Pressable>
+            </AnimatedButton>
           </View>
 
           {isAdmin && (
-            <Pressable
+            <AnimatedButton
+              elevated
+              shadowOffset={2}
               onPress={() => openAddModal(null)}
-              style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
+              style={styles.primaryBtn}
             >
               <Text style={styles.primaryBtnText}>+ Add Position</Text>
-            </Pressable>
+            </AnimatedButton>
           )}
         </View>
       </View>
 
       {saving && (
         <View style={styles.savingBanner}>
-          <ActivityIndicator size="small" color="#1A73E8" />
+          <ActivityIndicator size="small" color={THEME.oliveDark} />
           <Text style={styles.savingText}>Saving chart changes...</Text>
         </View>
       )}
@@ -468,7 +459,9 @@ export default function ChainOfCommandTab({
           </Text>
           {isAdmin && (
             <View style={styles.emptyBtnRow}>
-              <Pressable
+              <AnimatedButton
+                elevated
+                shadowOffset={3}
                 onPress={async () => {
                   await persistNodes([
                     {
@@ -508,16 +501,18 @@ export default function ChainOfCommandTab({
                     },
                   ]);
                 }}
-                style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
+                style={styles.primaryBtn}
               >
                 <Text style={styles.primaryBtnText}>Use CAP Template</Text>
-              </Pressable>
-              <Pressable
+              </AnimatedButton>
+              <AnimatedButton
+                elevated
+                shadowOffset={3}
                 onPress={() => openAddModal(null)}
-                style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
+                style={styles.secondaryBtn}
               >
                 <Text style={styles.secondaryBtnText}>+ Custom Position</Text>
-              </Pressable>
+              </AnimatedButton>
             </View>
           )}
         </View>
@@ -579,7 +574,9 @@ export default function ChainOfCommandTab({
               },
             ]}
           >
-            <View style={styles.rootsRow}>{rootNodes.map((root) => renderTreeBranch(root, 0))}</View>
+            <View style={styles.rootsRow}>
+              {rootNodes.map((root) => renderTreeBranch(root, 0))}
+            </View>
           </View>
         </View>
       )}
@@ -604,7 +601,7 @@ export default function ChainOfCommandTab({
                   value={roleTitle}
                   onChangeText={setRoleTitle}
                   placeholder="e.g., Cadet Commander, Flight Commander"
-                  placeholderTextColor="#80868B"
+                  placeholderTextColor={THEME.textMuted}
                 />
                 <ScrollView
                   horizontal
@@ -614,7 +611,7 @@ export default function ChainOfCommandTab({
                   {PRESET_BILLETS.map((preset) => {
                     const active = roleTitle === preset;
                     return (
-                      <Pressable
+                      <AnimatedButton
                         key={preset}
                         onPress={() => setRoleTitle(preset)}
                         style={[styles.chip, active && styles.chipActive]}
@@ -622,7 +619,7 @@ export default function ChainOfCommandTab({
                         <Text style={[styles.chipText, active && styles.chipTextActive]}>
                           {preset}
                         </Text>
-                      </Pressable>
+                      </AnimatedButton>
                     );
                   })}
                 </ScrollView>
@@ -631,7 +628,7 @@ export default function ChainOfCommandTab({
               <View style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>Reports To (Superior Position)</Text>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                  <Pressable
+                  <AnimatedButton
                     onPress={() => setParentId(null)}
                     style={[styles.chip, parentId === null && styles.chipActive]}
                   >
@@ -640,13 +637,13 @@ export default function ChainOfCommandTab({
                     >
                       Top Level (None)
                     </Text>
-                  </Pressable>
+                  </AnimatedButton>
                   {nodes
                     .filter((n) => n.id !== editingNodeId)
                     .map((n) => {
                       const active = parentId === n.id;
                       return (
-                        <Pressable
+                        <AnimatedButton
                           key={n.id}
                           onPress={() => setParentId(n.id)}
                           style={[styles.chip, active && styles.chipActive]}
@@ -654,7 +651,7 @@ export default function ChainOfCommandTab({
                           <Text style={[styles.chipText, active && styles.chipTextActive]}>
                             {n.roleTitle}
                           </Text>
-                        </Pressable>
+                        </AnimatedButton>
                       );
                     })}
                 </ScrollView>
@@ -665,7 +662,7 @@ export default function ChainOfCommandTab({
                   Assign Squadron Member ({safeMembers.length})
                 </Text>
                 <ScrollView style={styles.memberPickerList} nestedScrollEnabled>
-                  <Pressable
+                  <AnimatedButton
                     onPress={() => setMemberUserId(null)}
                     style={[
                       styles.memberPickerRow,
@@ -680,11 +677,11 @@ export default function ChainOfCommandTab({
                     >
                       Vacant / Custom Name Below
                     </Text>
-                  </Pressable>
+                  </AnimatedButton>
                   {safeMembers.map((member) => {
                     const active = memberUserId === member.user_id;
                     return (
-                      <Pressable
+                      <AnimatedButton
                         key={member.id || member.user_id}
                         onPress={() => setMemberUserId(member.user_id)}
                         style={[
@@ -700,7 +697,7 @@ export default function ChainOfCommandTab({
                         >
                           {member.full_name}
                         </Text>
-                      </Pressable>
+                      </AnimatedButton>
                     );
                   })}
                 </ScrollView>
@@ -714,19 +711,23 @@ export default function ChainOfCommandTab({
                     value={customHolderName}
                     onChangeText={setCustomHolderName}
                     placeholder="e.g., Vacant or Maj John Doe"
-                    placeholderTextColor="#80868B"
+                    placeholderTextColor={THEME.textMuted}
                   />
                 </View>
               )}
 
               <View style={styles.modalFooter}>
-                <Pressable
+                <AnimatedButton
+                  elevated
+                  shadowOffset={2}
                   onPress={() => setModalVisible(false)}
                   style={styles.cancelBtn}
                 >
                   <Text style={styles.cancelBtnText}>Cancel</Text>
-                </Pressable>
-                <Pressable
+                </AnimatedButton>
+                <AnimatedButton
+                  elevated
+                  shadowOffset={3}
                   onPress={async () => {
                     if (!roleTitle.trim()) {
                       showAppAlert(
@@ -765,7 +766,7 @@ export default function ChainOfCommandTab({
                   style={styles.primaryBtn}
                 >
                   <Text style={styles.primaryBtnText}>Save Position</Text>
-                </Pressable>
+                </AnimatedButton>
               </View>
             </ScrollView>
           </View>
@@ -778,10 +779,10 @@ export default function ChainOfCommandTab({
 const styles = StyleSheet.create({
   container: { flex: 1, width: '100%' },
   headerCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#E0E4E8',
+    backgroundColor: THEME.surface,
+    borderRadius: 6,
+    borderWidth: 2,
+    borderColor: THEME.border,
     padding: 14,
     marginBottom: 10,
     flexDirection: 'row',
@@ -789,10 +790,14 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     gap: 10,
+    shadowColor: THEME.shadow,
+    shadowOffset: { width: 3, height: 3 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
   },
   headerTextCol: { flex: 1, minWidth: 200 },
-  title: { fontSize: 17, fontWeight: '700', color: '#202124' },
-  subtitle: { fontSize: 12, color: '#5F6368', marginTop: 2 },
+  title: { fontSize: 18, fontWeight: '900', color: THEME.ink },
+  subtitle: { fontSize: 12, fontWeight: '600', color: THEME.textSecondary, marginTop: 2 },
   headerControls: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -802,74 +807,85 @@ const styles = StyleSheet.create({
   zoomBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F1F3F4',
-    borderRadius: 8,
+    backgroundColor: THEME.surfaceMuted,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    borderRadius: 4,
     padding: 3,
     gap: 4,
   },
   zoomBtn: {
     width: 30,
     height: 30,
-    borderRadius: 6,
-    backgroundColor: '#FFFFFF',
+    borderRadius: 3,
+    borderWidth: 1.5,
+    borderColor: THEME.border,
+    backgroundColor: THEME.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  zoomBtnText: { fontSize: 16, fontWeight: '700', color: '#202124' },
+  zoomBtnText: { fontSize: 16, fontWeight: '900', color: THEME.ink },
   zoomPercent: {
     fontSize: 12,
-    fontWeight: '600',
-    color: '#3C4043',
-    minWidth: 42,
+    fontWeight: '800',
+    color: THEME.ink,
+    minWidth: 44,
     textAlign: 'center',
   },
   resetZoomBtn: {
     paddingHorizontal: 8,
     height: 30,
-    borderRadius: 6,
+    borderRadius: 3,
+    backgroundColor: THEME.ochreLight,
+    borderWidth: 1.5,
+    borderColor: THEME.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  resetZoomText: { fontSize: 12, fontWeight: '600', color: '#1A73E8' },
+  resetZoomText: { fontSize: 11, fontWeight: '800', color: THEME.ink },
   primaryBtn: {
-    backgroundColor: '#1A73E8',
+    backgroundColor: THEME.olive,
+    borderWidth: 2,
+    borderColor: THEME.border,
     paddingHorizontal: 14,
     paddingVertical: 9,
-    borderRadius: 8,
+    borderRadius: 4,
   },
-  primaryBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '600' },
+  primaryBtnText: { color: THEME.textOnDark, fontSize: 13, fontWeight: '800' },
   secondaryBtn: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#DADCE0',
+    backgroundColor: THEME.surface,
+    borderWidth: 2,
+    borderColor: THEME.border,
     paddingHorizontal: 14,
     paddingVertical: 9,
-    borderRadius: 8,
+    borderRadius: 4,
   },
-  secondaryBtnText: { color: '#1A73E8', fontSize: 13, fontWeight: '600' },
+  secondaryBtnText: { color: THEME.oliveDark, fontSize: 13, fontWeight: '800' },
   savingBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: '#E8F0FE',
+    backgroundColor: THEME.oliveLight,
+    borderWidth: 1.5,
+    borderColor: THEME.border,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 8,
+    borderRadius: 4,
     marginBottom: 10,
   },
-  savingText: { fontSize: 12, fontWeight: '600', color: '#1967D2' },
+  savingText: { fontSize: 12, fontWeight: '800', color: THEME.oliveDark },
   emptyCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#E0E4E8',
+    backgroundColor: THEME.surface,
+    borderRadius: 6,
+    borderWidth: 2,
+    borderColor: THEME.border,
     padding: 32,
     alignItems: 'center',
   },
-  emptyTitle: { fontSize: 16, fontWeight: '700', color: '#202124', marginBottom: 4 },
+  emptyTitle: { fontSize: 16, fontWeight: '900', color: THEME.ink, marginBottom: 4 },
   emptySubtitle: {
     fontSize: 13,
-    color: '#5F6368',
+    color: THEME.textSecondary,
     textAlign: 'center',
     marginBottom: 16,
   },
@@ -882,10 +898,10 @@ const styles = StyleSheet.create({
   canvasViewport: {
     flex: 1,
     width: '100%',
-    backgroundColor: '#F1F3F4',
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#DADCE0',
+    backgroundColor: THEME.bgSubtle,
+    borderRadius: 6,
+    borderWidth: 2,
+    borderColor: THEME.border,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
@@ -895,38 +911,43 @@ const styles = StyleSheet.create({
   branchColumn: { alignItems: 'center' },
   nodeCard: {
     width: 236,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
+    backgroundColor: THEME.surface,
+    borderRadius: 4,
+    borderWidth: 2,
+    borderColor: THEME.border,
     overflow: 'hidden',
-    shadowColor: '#3C4043',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.12,
-    shadowRadius: 6,
+    shadowColor: THEME.shadow,
+    shadowOffset: { width: 3, height: 3 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
     elevation: 2,
   },
-  nodeCardCommand: { borderColor: '#93C5FD' },
-  nodeAccentBar: { height: 5, width: '100%' },
-  accentCommand: { backgroundColor: '#1A73E8' },
-  accentStaff: { backgroundColor: '#1E8E3E' },
+  nodeCardCommand: { borderColor: THEME.ink },
+  nodeAccentBar: {
+    height: 7,
+    width: '100%',
+    borderBottomWidth: 1.5,
+    borderBottomColor: THEME.border,
+  },
+  accentCommand: { backgroundColor: THEME.ochre },
+  accentStaff: { backgroundColor: THEME.olive },
   nodeBody: { padding: 12, alignItems: 'center' },
   nodeRoleTitle: {
     fontSize: 12,
-    fontWeight: '700',
-    color: '#1967D2',
+    fontWeight: '900',
+    color: THEME.oliveDark,
     textTransform: 'uppercase',
     letterSpacing: 0.4,
     textAlign: 'center',
   },
   nodeHolderName: {
     fontSize: 15,
-    fontWeight: '700',
-    color: '#202124',
+    fontWeight: '800',
+    color: THEME.ink,
     marginTop: 4,
     textAlign: 'center',
   },
-  nodeHolderVacant: { color: '#64748B', fontWeight: '500', fontStyle: 'italic' },
+  nodeHolderVacant: { color: THEME.textMuted, fontWeight: '600', fontStyle: 'italic' },
   nodeActionRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -934,33 +955,35 @@ const styles = StyleSheet.create({
     gap: 6,
     marginTop: 10,
     paddingTop: 8,
-    borderTopWidth: 1,
-    borderTopColor: '#F1F3F4',
+    borderTopWidth: 1.5,
+    borderTopColor: THEME.surfaceMuted,
     width: '100%',
   },
   nodeMiniBtn: {
-    backgroundColor: '#F1F3F4',
+    backgroundColor: THEME.surfaceMuted,
+    borderWidth: 1.5,
+    borderColor: THEME.border,
     paddingHorizontal: 8,
     paddingVertical: 5,
-    borderRadius: 5,
+    borderRadius: 3,
   },
-  nodeMiniAddBtn: { backgroundColor: '#E8F0FE' },
-  nodeMiniAddText: { fontSize: 11, fontWeight: '700', color: '#1967D2' },
+  nodeMiniAddBtn: { backgroundColor: THEME.oliveLight },
+  nodeMiniAddText: { fontSize: 11, fontWeight: '800', color: THEME.oliveDark },
   nodeMiniLayoutBtn: {
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
+    backgroundColor: THEME.surface,
+    borderWidth: 1.5,
+    borderColor: THEME.border,
   },
-  nodeMiniLayoutText: { fontSize: 11, fontWeight: '600', color: '#334155' },
+  nodeMiniLayoutText: { fontSize: 11, fontWeight: '800', color: THEME.ink },
   nodeMiniLayoutActiveBtn: {
-    backgroundColor: '#EEF2FF',
-    borderWidth: 1,
-    borderColor: '#818CF8',
+    backgroundColor: THEME.ochreLight,
+    borderWidth: 1.5,
+    borderColor: THEME.border,
   },
-  nodeMiniLayoutActiveText: { fontSize: 11, fontWeight: '700', color: '#4338CA' },
-  nodeMiniBtnText: { fontSize: 11, fontWeight: '600', color: '#3C4043' },
-  nodeMiniDeleteBtn: { backgroundColor: '#FCE8E6' },
-  nodeMiniDeleteText: { fontSize: 11, fontWeight: '600', color: '#C5221F' },
+  nodeMiniLayoutActiveText: { fontSize: 11, fontWeight: '900', color: THEME.ochreDark },
+  nodeMiniBtnText: { fontSize: 11, fontWeight: '800', color: THEME.ink },
+  nodeMiniDeleteBtn: { backgroundColor: THEME.terracottaLight },
+  nodeMiniDeleteText: { fontSize: 11, fontWeight: '800', color: THEME.terracottaDark },
   childrenWrapper: { alignItems: 'center' },
   parentDropLine: { width: 2, height: 22, backgroundColor: LINE_COLOR },
   childrenRow: { flexDirection: 'row', alignItems: 'flex-start' },
@@ -1043,7 +1066,7 @@ const styles = StyleSheet.create({
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(32, 33, 36, 0.5)',
+    backgroundColor: 'rgba(31, 36, 29, 0.62)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 16,
@@ -1052,52 +1075,65 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 460,
     maxHeight: '88%',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
+    backgroundColor: THEME.surface,
+    borderRadius: 6,
+    borderWidth: 2.5,
+    borderColor: THEME.border,
     padding: 20,
+    shadowColor: THEME.shadow,
+    shadowOffset: { width: 6, height: 6 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
   },
-  modalTitle: { fontSize: 18, fontWeight: '700', color: '#202124', marginBottom: 14 },
+  modalTitle: { fontSize: 18, fontWeight: '900', color: THEME.ink, marginBottom: 14 },
   inputGroup: { marginBottom: 14 },
-  inputLabel: { fontSize: 12, fontWeight: '700', color: '#3C4043', marginBottom: 6 },
+  inputLabel: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: THEME.ink,
+    textTransform: 'uppercase',
+    marginBottom: 6,
+  },
   textInput: {
-    borderWidth: 1,
-    borderColor: '#DADCE0',
-    borderRadius: 8,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    borderRadius: 4,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
-    color: '#202124',
-    backgroundColor: '#FFFFFF',
+    fontWeight: '600',
+    color: THEME.ink,
+    backgroundColor: THEME.surface,
   },
   presetScroll: { marginTop: 8 },
   chip: {
-    paddingHorizontal: 12,
+    paddingHorizontal: 11,
     paddingVertical: 7,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#DADCE0',
-    backgroundColor: '#F8F9FA',
+    borderRadius: 4,
+    borderWidth: 1.5,
+    borderColor: THEME.border,
+    backgroundColor: THEME.surfaceMuted,
     marginRight: 8,
   },
-  chipActive: { backgroundColor: '#E8F0FE', borderColor: '#1A73E8' },
-  chipText: { fontSize: 12, fontWeight: '600', color: '#5F6368' },
-  chipTextActive: { color: '#1967D2' },
+  chipActive: { backgroundColor: THEME.olive },
+  chipText: { fontSize: 12, fontWeight: '800', color: THEME.ink },
+  chipTextActive: { color: THEME.textOnDark },
   memberPickerList: {
     maxHeight: 170,
-    borderWidth: 1,
-    borderColor: '#DADCE0',
-    borderRadius: 8,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    borderRadius: 4,
     overflow: 'hidden',
   },
   memberPickerRow: {
     paddingVertical: 10,
     paddingHorizontal: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F3F4',
+    borderBottomWidth: 1.5,
+    borderBottomColor: THEME.surfaceMuted,
   },
-  memberPickerRowActive: { backgroundColor: '#E8F0FE' },
-  memberPickerText: { fontSize: 13, fontWeight: '500', color: '#202124' },
-  memberPickerTextActive: { color: '#1967D2', fontWeight: '700' },
+  memberPickerRowActive: { backgroundColor: THEME.oliveLight },
+  memberPickerText: { fontSize: 13, fontWeight: '600', color: THEME.ink },
+  memberPickerTextActive: { color: THEME.oliveDark, fontWeight: '900' },
   modalFooter: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
@@ -1105,12 +1141,12 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   cancelBtn: {
+    backgroundColor: THEME.surfaceMuted,
     paddingVertical: 9,
     paddingHorizontal: 14,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#DADCE0',
+    borderRadius: 4,
+    borderWidth: 2,
+    borderColor: THEME.border,
   },
-  cancelBtnText: { fontSize: 13, fontWeight: '600', color: '#5F6368' },
-  pressed: { opacity: 0.8 },
+  cancelBtnText: { fontSize: 13, fontWeight: '800', color: THEME.ink },
 });

@@ -4,13 +4,13 @@ import {
   ActivityIndicator,
   Modal,
   Platform,
-  Pressable,
-  StyleSheet,
   Switch,
+  StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { AnimatedButton } from '@/components/AnimatedButton';
 import { formatCapMemberName } from '@/lib/capFormat';
 import {
   copyJoinCode,
@@ -21,6 +21,7 @@ import {
   subscribeInAppNotificationSetting,
 } from '@/lib/notifications';
 import { supabase } from '@/lib/supabase';
+import { THEME } from '@/lib/theme';
 import { Squadron, SquadronMember } from '@/types/squadron';
 
 interface SettingsTabProps {
@@ -220,26 +221,27 @@ export default function SettingsTab({
             <Text style={styles.codeText}>{joinCode || '------'}</Text>
           </View>
           {Boolean(joinCode) && (
-            <Pressable
+            <AnimatedButton
+              elevated
+              shadowOffset={3}
               onPress={() => copyJoinCode(joinCode)}
-              style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
+              style={styles.primaryBtn}
             >
               <Text style={styles.primaryBtnText}>Copy Code</Text>
-            </Pressable>
+            </AnimatedButton>
           )}
           {isAdmin && (
-            <Pressable
+            <AnimatedButton
+              elevated
+              shadowOffset={3}
               onPress={handleRegenerateCode}
               disabled={regeneratingCode}
-              style={({ pressed }) => [
-                joinCode ? styles.secondaryBtn : styles.primaryBtn,
-                pressed && styles.pressed,
-              ]}
+              style={joinCode ? styles.secondaryBtn : styles.primaryBtn}
             >
               {regeneratingCode ? (
                 <ActivityIndicator
                   size="small"
-                  color={joinCode ? '#3C4043' : '#FFFFFF'}
+                  color={joinCode ? THEME.ink : THEME.textOnDark}
                 />
               ) : (
                 <Text
@@ -248,7 +250,7 @@ export default function SettingsTab({
                   {joinCode ? 'Regenerate' : 'Generate Code'}
                 </Text>
               )}
-            </Pressable>
+            </AnimatedButton>
           )}
         </View>
       </View>
@@ -266,7 +268,7 @@ export default function SettingsTab({
               value={name}
               onChangeText={setName}
               placeholder="e.g., West Bay Composite Squadron 192"
-              placeholderTextColor="#80868B"
+              placeholderTextColor={THEME.textMuted}
             />
           </View>
           <View style={styles.twoColRow}>
@@ -277,7 +279,7 @@ export default function SettingsTab({
                 value={wing}
                 onChangeText={setWing}
                 placeholder="CAWG"
-                placeholderTextColor="#80868B"
+                placeholderTextColor={THEME.textMuted}
               />
             </View>
             <View style={[styles.inputGroup, { flex: 1 }]}>
@@ -287,22 +289,24 @@ export default function SettingsTab({
                 value={charterNumber}
                 onChangeText={setCharterNumber}
                 placeholder="PCR-CA-192"
-                placeholderTextColor="#80868B"
+                placeholderTextColor={THEME.textMuted}
               />
             </View>
           </View>
           <View style={styles.rightActionRow}>
-            <Pressable
+            <AnimatedButton
+              elevated
+              shadowOffset={3}
               onPress={handleSaveSquadron}
               disabled={savingSquadron}
-              style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
+              style={styles.primaryBtn}
             >
               {savingSquadron ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
+                <ActivityIndicator size="small" color={THEME.textOnDark} />
               ) : (
                 <Text style={styles.primaryBtnText}>Save Squadron Details</Text>
               )}
-            </Pressable>
+            </AnimatedButton>
           </View>
         </View>
       )}
@@ -320,21 +324,23 @@ export default function SettingsTab({
             value={displayName}
             onChangeText={setDisplayName}
             placeholder="e.g., C/2dLt Alexander Teterin"
-            placeholderTextColor="#80868B"
+            placeholderTextColor={THEME.textMuted}
           />
         </View>
         <View style={styles.rightActionRow}>
-          <Pressable
+          <AnimatedButton
+            elevated
+            shadowOffset={3}
             onPress={handleUpdateDisplayName}
             disabled={savingName}
-            style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
+            style={styles.primaryBtn}
           >
             {savingName ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
+              <ActivityIndicator size="small" color={THEME.textOnDark} />
             ) : (
               <Text style={styles.primaryBtnText}>Update Display Name</Text>
             )}
-          </Pressable>
+          </AnimatedButton>
         </View>
       </View>
 
@@ -361,12 +367,14 @@ export default function SettingsTab({
                 'info'
               );
             }}
-            trackColor={{ false: '#DADCE0', true: '#AECBFA' }}
-            thumbColor={inAppNotifs ? '#1A73E8' : '#F8F9FA'}
+            trackColor={{ false: THEME.surfaceMuted, true: THEME.oliveLight }}
+            thumbColor={inAppNotifs ? THEME.olive : THEME.surface}
           />
         </View>
         <View style={styles.rightActionRow}>
-          <Pressable
+          <AnimatedButton
+            elevated
+            shadowOffset={3}
             onPress={async () => {
               await dispatchDevNotification({
                 category: 'info',
@@ -375,10 +383,10 @@ export default function SettingsTab({
                 squadronId: squadron.id,
               });
             }}
-            style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
+            style={styles.secondaryBtn}
           >
             <Text style={styles.secondaryBtnText}>Send Test Alert</Text>
-          </Pressable>
+          </AnimatedButton>
         </View>
       </View>
 
@@ -388,19 +396,23 @@ export default function SettingsTab({
           Leave this squadron or permanently delete it if you are an admin.
         </Text>
         <View style={styles.dangerBtnRow}>
-          <Pressable
+          <AnimatedButton
+            elevated
+            shadowOffset={3}
             onPress={() => setLeaveModalVisible(true)}
-            style={({ pressed }) => [styles.leaveBtn, pressed && styles.pressed]}
+            style={styles.leaveBtn}
           >
             <Text style={styles.leaveBtnText}>Leave Squadron</Text>
-          </Pressable>
+          </AnimatedButton>
           {isAdmin && (
-            <Pressable
+            <AnimatedButton
+              elevated
+              shadowOffset={3}
               onPress={() => setDeleteModalVisible(true)}
-              style={({ pressed }) => [styles.deleteSquadronBtn, pressed && styles.pressed]}
+              style={styles.deleteSquadronBtn}
             >
               <Text style={styles.deleteSquadronBtnText}>Delete Squadron</Text>
-            </Pressable>
+            </AnimatedButton>
           )}
         </View>
       </View>
@@ -419,23 +431,27 @@ export default function SettingsTab({
               to rejoin later.
             </Text>
             <View style={styles.modalFooter}>
-              <Pressable
+              <AnimatedButton
+                elevated
+                shadowOffset={2}
                 onPress={() => setLeaveModalVisible(false)}
-                style={({ pressed }) => [styles.cancelBtn, pressed && styles.pressed]}
+                style={styles.cancelBtn}
               >
                 <Text style={styles.cancelBtnText}>Cancel</Text>
-              </Pressable>
-              <Pressable
+              </AnimatedButton>
+              <AnimatedButton
+                elevated
+                shadowOffset={3}
                 onPress={handleLeaveSquadron}
                 disabled={processingDanger}
-                style={({ pressed }) => [styles.confirmDangerBtn, pressed && styles.pressed]}
+                style={styles.confirmDangerBtn}
               >
                 {processingDanger ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <ActivityIndicator size="small" color={THEME.textOnDark} />
                 ) : (
                   <Text style={styles.confirmDangerBtnText}>Leave</Text>
                 )}
-              </Pressable>
+              </AnimatedButton>
             </View>
           </View>
         </View>
@@ -455,23 +471,27 @@ export default function SettingsTab({
               attendance records, and chain of command nodes.
             </Text>
             <View style={styles.modalFooter}>
-              <Pressable
+              <AnimatedButton
+                elevated
+                shadowOffset={2}
                 onPress={() => setDeleteModalVisible(false)}
-                style={({ pressed }) => [styles.cancelBtn, pressed && styles.pressed]}
+                style={styles.cancelBtn}
               >
                 <Text style={styles.cancelBtnText}>Cancel</Text>
-              </Pressable>
-              <Pressable
+              </AnimatedButton>
+              <AnimatedButton
+                elevated
+                shadowOffset={3}
                 onPress={handleDeleteSquadron}
                 disabled={processingDanger}
-                style={({ pressed }) => [styles.confirmDangerBtn, pressed && styles.pressed]}
+                style={styles.confirmDangerBtn}
               >
                 {processingDanger ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <ActivityIndicator size="small" color={THEME.textOnDark} />
                 ) : (
                   <Text style={styles.confirmDangerBtnText}>Delete Squadron</Text>
                 )}
-              </Pressable>
+              </AnimatedButton>
             </View>
           </View>
         </View>
@@ -481,16 +501,20 @@ export default function SettingsTab({
 }
 
 const styles = StyleSheet.create({
-  container: { width: '100%', gap: 14 },
+  container: { width: '100%', gap: 16 },
   card: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#E0E4E8',
-    padding: 16,
+    backgroundColor: THEME.surface,
+    borderRadius: 6,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    padding: 18,
+    shadowColor: THEME.shadow,
+    shadowOffset: { width: 3, height: 3 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
   },
-  cardTitle: { fontSize: 16, fontWeight: '700', color: '#202124', marginBottom: 4 },
-  cardSubtitle: { fontSize: 13, color: '#5F6368', marginBottom: 14 },
+  cardTitle: { fontSize: 17, fontWeight: '900', color: THEME.ink, marginBottom: 4 },
+  cardSubtitle: { fontSize: 13, color: THEME.textSecondary, marginBottom: 14 },
   joinCodeRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -498,54 +522,67 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   codeBox: {
-    backgroundColor: '#F1F3F4',
-    borderWidth: 1,
-    borderColor: '#DADCE0',
-    borderRadius: 8,
+    backgroundColor: THEME.ochreLight,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    borderRadius: 4,
     paddingHorizontal: 16,
     paddingVertical: 9,
   },
   codeText: {
-    fontSize: 16,
-    fontWeight: '800',
-    letterSpacing: 2,
-    color: '#202124',
-    fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }),
+    fontSize: 17,
+    fontWeight: '900',
+    letterSpacing: 2.5,
+    color: THEME.ink,
+    fontFamily: Platform.select({
+      ios: 'Menlo',
+      android: 'monospace',
+      default: 'monospace',
+    }),
   },
   inputGroup: { marginBottom: 12 },
   twoColRow: { flexDirection: 'row', gap: 10 },
-  inputLabel: { fontSize: 12, fontWeight: '700', color: '#3C4043', marginBottom: 5 },
+  inputLabel: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: THEME.ink,
+    textTransform: 'uppercase',
+    marginBottom: 5,
+  },
   textInput: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#DADCE0',
-    borderRadius: 8,
+    backgroundColor: THEME.surface,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    borderRadius: 4,
     paddingHorizontal: 12,
-    paddingVertical: 9,
+    paddingVertical: 10,
     fontSize: 14,
-    color: '#202124',
+    fontWeight: '600',
+    color: THEME.ink,
   },
   rightActionRow: { flexDirection: 'row', justifyContent: 'flex-end', marginTop: 4 },
   primaryBtn: {
-    backgroundColor: '#1A73E8',
-    paddingVertical: 9,
+    backgroundColor: THEME.olive,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    paddingVertical: 10,
     paddingHorizontal: 16,
-    borderRadius: 20,
+    borderRadius: 4,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  primaryBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '600' },
+  primaryBtnText: { color: THEME.textOnDark, fontSize: 13, fontWeight: '800' },
   secondaryBtn: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#DADCE0',
-    paddingVertical: 9,
+    backgroundColor: THEME.surfaceMuted,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    paddingVertical: 10,
     paddingHorizontal: 14,
-    borderRadius: 20,
+    borderRadius: 4,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  secondaryBtnText: { color: '#3C4043', fontSize: 13, fontWeight: '600' },
+  secondaryBtnText: { color: THEME.ink, fontSize: 13, fontWeight: '800' },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -553,30 +590,37 @@ const styles = StyleSheet.create({
     marginTop: 6,
     marginBottom: 10,
   },
-  switchLabel: { fontSize: 14, fontWeight: '700', color: '#202124', marginBottom: 2 },
-  switchHelp: { fontSize: 12, color: '#5F6368', lineHeight: 17 },
-  dangerCard: { borderColor: '#F6AEA9', backgroundColor: '#FFFDFD' },
-  dangerTitle: { fontSize: 16, fontWeight: '700', color: '#C5221F', marginBottom: 4 },
+  switchLabel: { fontSize: 14, fontWeight: '800', color: THEME.ink, marginBottom: 2 },
+  switchHelp: { fontSize: 12, color: THEME.textSecondary, lineHeight: 17 },
+  dangerCard: { backgroundColor: '#FDF6F3', borderColor: THEME.border },
+  dangerTitle: {
+    fontSize: 17,
+    fontWeight: '900',
+    color: THEME.terracottaDark,
+    marginBottom: 4,
+  },
   dangerBtnRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   leaveBtn: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#F6AEA9',
-    paddingVertical: 9,
+    backgroundColor: THEME.terracottaLight,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    paddingVertical: 10,
     paddingHorizontal: 14,
-    borderRadius: 20,
+    borderRadius: 4,
   },
-  leaveBtnText: { color: '#D93025', fontSize: 13, fontWeight: '600' },
+  leaveBtnText: { color: THEME.terracottaDark, fontSize: 13, fontWeight: '800' },
   deleteSquadronBtn: {
-    backgroundColor: '#D93025',
-    paddingVertical: 9,
+    backgroundColor: THEME.terracotta,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    paddingVertical: 10,
     paddingHorizontal: 14,
-    borderRadius: 20,
+    borderRadius: 4,
   },
-  deleteSquadronBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '600' },
+  deleteSquadronBtnText: { color: THEME.textOnDark, fontSize: 13, fontWeight: '800' },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(32, 33, 36, 0.55)',
+    backgroundColor: 'rgba(31, 36, 29, 0.62)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
@@ -584,34 +628,40 @@ const styles = StyleSheet.create({
   modalCard: {
     width: '100%',
     maxWidth: 420,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: '#E0E4E8',
+    backgroundColor: THEME.surface,
+    borderRadius: 6,
+    padding: 22,
+    borderWidth: 2.5,
+    borderColor: THEME.border,
+    shadowColor: THEME.shadow,
+    shadowOffset: { width: 6, height: 6 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
   },
-  modalTitle: { fontSize: 17, fontWeight: '700', color: '#202124', marginBottom: 6 },
+  modalTitle: { fontSize: 18, fontWeight: '900', color: THEME.ink, marginBottom: 6 },
   modalSubtitle: {
     fontSize: 13,
-    color: '#5F6368',
+    color: THEME.textSecondary,
     lineHeight: 19,
     marginBottom: 16,
   },
   modalFooter: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10 },
   cancelBtn: {
+    backgroundColor: THEME.surfaceMuted,
     paddingVertical: 9,
     paddingHorizontal: 14,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: '#DADCE0',
+    borderRadius: 4,
+    borderWidth: 2,
+    borderColor: THEME.border,
   },
-  cancelBtnText: { fontSize: 13, fontWeight: '600', color: '#5F6368' },
+  cancelBtnText: { fontSize: 13, fontWeight: '800', color: THEME.ink },
   confirmDangerBtn: {
-    backgroundColor: '#D93025',
+    backgroundColor: THEME.terracotta,
+    borderWidth: 2,
+    borderColor: THEME.border,
     paddingVertical: 9,
     paddingHorizontal: 16,
-    borderRadius: 20,
+    borderRadius: 4,
   },
-  confirmDangerBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '600' },
-  pressed: { opacity: 0.8 },
+  confirmDangerBtnText: { color: THEME.textOnDark, fontSize: 13, fontWeight: '800' },
 });
