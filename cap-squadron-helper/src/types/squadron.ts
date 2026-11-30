@@ -10,6 +10,16 @@ export interface MemberTypeConfig {
   isSystem?: boolean;
 }
 
+export interface MeetingBriefing {
+  meetingDate?: string;
+  meetingTime?: string;
+  location?: string;
+  cadetUniform?: string;
+  seniorUniform?: string;
+  focusTopic?: string;
+  safetyNote?: string;
+}
+
 export interface ChainNode {
   id: string;
   roleTitle: string;
@@ -34,6 +44,7 @@ export interface Squadron {
   chain_of_command?: ChainNode[] | null;
   chain_connections?: unknown[] | null;
   member_types?: MemberTypeConfig[] | null;
+  next_meeting_briefing?: MeetingBriefing | null;
 }
 
 export interface SquadronMember {
@@ -84,4 +95,31 @@ export interface EventResponse {
   user_id: string;
   status: RsvpStatus;
   updated_at?: string;
+}
+
+export interface CadetProgressRecord {
+  id?: string;
+  squadron_id: string;
+  user_id: string;
+  current_grade: string;
+  next_achievement: string;
+  leadership_done: boolean;
+  aerospace_done: boolean;
+  fitness_done: boolean;
+  character_done: boolean;
+  drill_done: boolean;
+  ready_for_review: boolean;
+  testing_officer_notes: string;
+  updated_at?: string;
+}
+
+export interface SquadronResource {
+  id: string;
+  squadron_id: string;
+  created_by: string;
+  title: string;
+  url: string;
+  category: string;
+  description: string;
+  created_at: string;
 }
