@@ -1,16 +1,51 @@
 import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AnimatedButton } from '@/components/AnimatedButton';
 import { AppBanner, BannerCategory, subscribeInAppBanner } from '@/lib/notifications';
+import { THEME } from '@/lib/theme';
 
-const CATEGORY_COLORS: Record<BannerCategory, { bg: string; border: string; title: string; body: string }> = {
-  error: { bg: '#FCE8E6', border: '#F6AEA9', title: '#C5221F', body: '#991B1B' },
-  success: { bg: '#E6F4EA', border: '#81C995', title: '#137333', body: '#1E8E3E' },
-  info: { bg: '#E8F0FE', border: '#93C5FD', title: '#1967D2', body: '#1E40AF' },
-  stream: { bg: '#E8F0FE', border: '#93C5FD', title: '#1967D2', body: '#1E40AF' },
-  event: { bg: '#E8F0FE', border: '#93C5FD', title: '#1967D2', body: '#1E40AF' },
-  attendance: { bg: '#FEF7E0', border: '#FCD34D', title: '#B06000', body: '#92400E' },
+const CATEGORY_COLORS: Record<
+  BannerCategory,
+  { bg: string; border: string; title: string; body: string }
+> = {
+  error: {
+    bg: THEME.terracottaLight,
+    border: THEME.terracottaDark,
+    title: THEME.terracottaDark,
+    body: THEME.ink,
+  },
+  success: {
+    bg: THEME.mossLight,
+    border: THEME.oliveDark,
+    title: THEME.oliveDark,
+    body: THEME.ink,
+  },
+  info: {
+    bg: THEME.slateLight,
+    border: THEME.slateDark,
+    title: THEME.slateDark,
+    body: THEME.ink,
+  },
+  stream: {
+    bg: THEME.oliveLight,
+    border: THEME.oliveDark,
+    title: THEME.oliveDark,
+    body: THEME.ink,
+  },
+  event: {
+    bg: THEME.slateLight,
+    border: THEME.slateDark,
+    title: THEME.slateDark,
+    body: THEME.ink,
+  },
+  attendance: {
+    bg: THEME.ochreLight,
+    border: THEME.ochreDark,
+    title: THEME.ochreDark,
+    body: THEME.ink,
+  },
 };
 
 export function AppBannerHost() {
@@ -23,7 +58,7 @@ export function AppBannerHost() {
       setBanners((prev) => [banner, ...prev].slice(0, 3));
       setTimeout(() => {
         setBanners((prev) => prev.filter((item) => item.id !== banner.id));
-      }, 4000);
+      }, 4200);
     });
     return unsub;
   }, []);
@@ -33,13 +68,15 @@ export function AppBannerHost() {
   return (
     <View
       pointerEvents="box-none"
-      style={[styles.container, { top: Math.max(insets.top, 10) + 6 }]}
+      style={[styles.container, { top: Math.max(insets.top, 10) + 8 }]}
     >
       {banners.map((banner) => {
         const palette = CATEGORY_COLORS[banner.category] || CATEGORY_COLORS.info;
         return (
-          <Pressable
+          <AnimatedButton
             key={banner.id}
+            elevated
+            shadowOffset={4}
             onPress={() => {
               setBanners((prev) => prev.filter((item) => item.id !== banner.id));
               if (banner.squadronId) {
@@ -58,10 +95,11 @@ export function AppBannerHost() {
               styles.toast,
               {
                 backgroundColor: palette.bg,
-                borderColor: palette.border,
+                borderColor: THEME.border,
               },
             ]}
           >
+            <View style={[styles.sideStripe, { backgroundColor: palette.border }]} />
             <View style={styles.textWrap}>
               <Text style={[styles.title, { color: palette.title }]} numberOfLines={1}>
                 {banner.title}
@@ -73,7 +111,7 @@ export function AppBannerHost() {
               )}
             </View>
             <Text style={[styles.dismiss, { color: palette.title }]}>✕</Text>
-          </Pressable>
+          </AnimatedButton>
         );
       })}
     </View>
@@ -87,40 +125,43 @@ const styles = StyleSheet.create({
     right: 14,
     zIndex: 9999,
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
   },
   toast: {
     width: '100%',
     maxWidth: 460,
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 14,
+    borderWidth: 2,
+    borderRadius: 4,
+    paddingRight: 14,
     paddingVertical: 11,
+    paddingLeft: 12,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 10,
-    elevation: 6,
+  },
+  sideStripe: {
+    width: 5,
+    alignSelf: 'stretch',
+    borderRadius: 2,
   },
   textWrap: {
     flex: 1,
   },
   title: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '800',
+    letterSpacing: 0.2,
   },
   body: {
     fontSize: 12,
     marginTop: 2,
     lineHeight: 16,
+    fontWeight: '500',
   },
   dismiss: {
-    fontSize: 13,
-    fontWeight: '700',
+    fontSize: 14,
+    fontWeight: '800',
     paddingHorizontal: 4,
   },
 });

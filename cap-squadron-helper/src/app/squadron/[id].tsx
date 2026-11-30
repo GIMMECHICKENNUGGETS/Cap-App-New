@@ -2,13 +2,13 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { AnimatedButton } from '@/components/AnimatedButton';
 import AttendanceTab from '@/components/squadron/AttendanceTab';
 import ChainOfCommandTab from '@/components/squadron/ChainOfCommandTab';
 import EventsTab from '@/components/squadron/EventsTab';
@@ -22,6 +22,7 @@ import {
   setUserLastSeenAt,
 } from '@/lib/notifications';
 import { supabase } from '@/lib/supabase';
+import { isDevAccessUser, THEME } from '@/lib/theme';
 import { Squadron, SquadronMember, StreamPost } from '@/types/squadron';
 
 type TabKey = 'stream' | 'events' | 'attendance' | 'roster' | 'chain' | 'settings';
@@ -46,6 +47,7 @@ export default function SquadronWorkspaceScreen() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [currentUserId, setCurrentUserId] = useState('');
+  const [isDevUser, setIsDevUser] = useState(false);
   const [squadron, setSquadron] = useState<Squadron | null>(null);
   const [members, setMembers] = useState<SquadronMember[]>([]);
   const [posts, setPosts] = useState<StreamPost[]>([]);
@@ -90,6 +92,8 @@ export default function SquadronWorkspaceScreen() {
         return;
       }
       setCurrentUserId(user.id);
+      const devMode = isDevAccessUser(user);
+      setIsDevUser(devMode);
 
       const { data: sqData, error: sqErr } = await supabase
         .from('squadrons')
@@ -338,13 +342,14 @@ export default function SquadronWorkspaceScreen() {
   };
 
   const myMember = members.find((m) => m.user_id === currentUserId);
-  const isAdmin = myMember?.role === 'admin' || squadron?.created_by === currentUserId;
+  const isAdmin =
+    isDevUser || myMember?.role === 'admin' || squadron?.created_by === currentUserId;
 
   if (loading) {
     return (
       <SafeAreaView style={styles.centeredScreen}>
-        <ActivityIndicator size="large" color="#1A73E8" />
-        <Text style={styles.loadingText}>Opening Squadron Helper...</Text>
+        <ActivityIndicator size="large" color={THEME.olive} />
+        <Text style={styles.loadingText}>Opening Unit Workspace...</Text>
       </SafeAreaView>
     );
   }
@@ -356,12 +361,14 @@ export default function SquadronWorkspaceScreen() {
         <Text style={styles.errorSubtitle}>
           {errorMsg || 'Squadron could not be loaded.'}
         </Text>
-        <Pressable
+        <AnimatedButton
+          elevated
+          shadowOffset={3}
           onPress={() => router.replace('/')}
-          style={({ pressed }) => [styles.backHomeBtn, pressed && styles.pressed]}
+          style={styles.backHomeBtn}
         >
-          <Text style={styles.backHomeBtnText}>Back to Units</Text>
-        </Pressable>
+          <Text style={styles.backHomeBtnText}>← Back to Units</Text>
+        </AnimatedButton>
       </SafeAreaView>
     );
   }
@@ -373,12 +380,15 @@ export default function SquadronWorkspaceScreen() {
     <SafeAreaView style={styles.screen} edges={['top']}>
       <View style={styles.topNavShell}>
         <View style={styles.topNavInner}>
-          <Pressable
+          <AnimatedButton
+            elevated
+            shadowOffset={2}
             onPress={() => router.replace('/')}
-            style={({ pressed }) => [styles.menuChipBtn, pressed && styles.pressed]}
+            style={styles.menuBlockBtn}
           >
-            <Text style={styles.menuChipText}>☰ Units</Text>
-          </Pressable>
+            <Text style={styles.menuBlockText}>← All Units</Text>
+          </AnimatedButton>
+
           <View style={styles.titleBlock}>
             <Text style={styles.squadronTitle} numberOfLines={1}>
               {squadron.name}
@@ -390,9 +400,32 @@ export default function SquadronWorkspaceScreen() {
                 : 'Civil Air Patrol'}
             </Text>
           </View>
-          <View style={[styles.roleBadge, isAdmin && styles.roleBadgeAdmin]}>
-            <Text style={[styles.roleBadgeText, isAdmin && styles.roleBadgeTextAdmin]}>
-              {isAdmin ? 'Command / Admin' : 'Cadet / Member'}
+
+          <View
+            style={[
+              styles.roleBadge,
+              isDevUser
+                ? styles.roleBadgeDev
+                : isAdmin
+                  ? styles.roleBadgeAdmin
+                  : undefined,
+            ]}
+          >
+            <Text
+              style={[
+                styles.roleBadgeText,
+                isDevUser
+                  ? styles.roleBadgeTextDev
+                  : isAdmin
+                    ? styles.roleBadgeTextAdmin
+                    : undefined,
+              ]}
+            >
+              {isDevUser
+                ? 'Dev Command'
+                : isAdmin
+                  ? 'Command / Admin'
+                  : 'Cadet / Member'}
             </Text>
           </View>
         </View>
@@ -414,12 +447,14 @@ export default function SquadronWorkspaceScreen() {
                     ? unreadAttendance
                     : 0;
             return (
-              <Pressable
+              <AnimatedButton
                 key={tab.key}
+                elevated={active}
+                shadowOffset={2}
                 onPress={() => handleSelectTab(tab.key)}
-                style={[styles.tabPill, active && styles.tabPillActive]}
+                style={[styles.tabBlock, active && styles.tabBlockActive]}
               >
-                <Text style={[styles.tabPillText, active && styles.tabPillTextActive]}>
+                <Text style={[styles.tabBlockText, active && styles.tabBlockTextActive]}>
                   {tab.label}
                 </Text>
                 {badgeCount > 0 && (
@@ -429,7 +464,7 @@ export default function SquadronWorkspaceScreen() {
                     </Text>
                   </View>
                 )}
-              </Pressable>
+              </AnimatedButton>
             );
           })}
         </ScrollView>
@@ -462,6 +497,7 @@ export default function SquadronWorkspaceScreen() {
                 members={members}
                 currentUserId={currentUserId}
                 isAdmin={isAdmin}
+                isDevUser={isDevUser}
               />
             )}
             {activeTab === 'roster' && (
@@ -479,6 +515,7 @@ export default function SquadronWorkspaceScreen() {
                 members={members}
                 currentUserId={currentUserId}
                 isAdmin={isAdmin}
+                isDevUser={isDevUser}
                 selectedEventId={selectedEventId}
                 onSelectEvent={(ev) => setSelectedEventId(ev?.id ?? null)}
                 onNavigateToAttendance={() => handleSelectTab('attendance')}
@@ -490,6 +527,7 @@ export default function SquadronWorkspaceScreen() {
                 members={members}
                 currentUserId={currentUserId}
                 isAdmin={isAdmin}
+                isDevUser={isDevUser}
               />
             )}
             {activeTab === 'settings' && (
@@ -510,10 +548,10 @@ export default function SquadronWorkspaceScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#F8FAFC' },
+  screen: { flex: 1, backgroundColor: THEME.bg },
   centeredScreen: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: THEME.bg,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 24,
@@ -521,40 +559,37 @@ const styles = StyleSheet.create({
   loadingText: {
     marginTop: 12,
     fontSize: 14,
-    color: '#5F6368',
-    fontWeight: '500',
+    color: THEME.textSecondary,
+    fontWeight: '700',
   },
   errorTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#202124',
+    fontSize: 20,
+    fontWeight: '900',
+    color: THEME.ink,
     marginBottom: 6,
   },
   errorSubtitle: {
     fontSize: 14,
-    color: '#5F6368',
+    color: THEME.textSecondary,
     textAlign: 'center',
-    marginBottom: 18,
+    marginBottom: 20,
   },
   backHomeBtn: {
-    backgroundColor: '#1A73E8',
+    backgroundColor: THEME.olive,
+    borderWidth: 2,
+    borderColor: THEME.border,
     paddingHorizontal: 20,
-    paddingVertical: 10,
-    borderRadius: 8,
+    paddingVertical: 11,
+    borderRadius: 4,
   },
-  backHomeBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '600' },
+  backHomeBtnText: { color: THEME.textOnDark, fontSize: 14, fontWeight: '800' },
   topNavShell: {
-    backgroundColor: '#FFFFFF',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E0E4E8',
-    shadowColor: '#3C4043',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.08,
-    shadowRadius: 3,
-    elevation: 2,
+    backgroundColor: THEME.surface,
+    borderBottomWidth: 2.5,
+    borderBottomColor: THEME.border,
   },
   topNavInner: {
-    maxWidth: 1040,
+    maxWidth: 1080,
     width: '100%',
     alignSelf: 'center',
     flexDirection: 'row',
@@ -565,56 +600,84 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     paddingBottom: 10,
   },
-  menuChipBtn: {
-    paddingVertical: 7,
+  menuBlockBtn: {
+    paddingVertical: 8,
     paddingHorizontal: 12,
-    borderRadius: 20,
-    backgroundColor: '#F1F3F4',
+    borderRadius: 4,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    backgroundColor: THEME.surfaceMuted,
     flexShrink: 0,
   },
-  menuChipText: { fontSize: 13, fontWeight: '600', color: '#3C4043' },
+  menuBlockText: { fontSize: 13, fontWeight: '800', color: THEME.ink },
   titleBlock: { flex: 1, minWidth: 0 },
   squadronTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#202124',
+    fontSize: 19,
+    fontWeight: '900',
+    color: THEME.ink,
     letterSpacing: -0.2,
   },
-  squadronSubtitle: { fontSize: 12, color: '#5F6368', marginTop: 1 },
+  squadronSubtitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: THEME.textMuted,
+    marginTop: 1,
+  },
   roleBadge: {
-    backgroundColor: '#F1F3F4',
+    backgroundColor: THEME.surfaceMuted,
+    borderWidth: 2,
+    borderColor: THEME.border,
     paddingHorizontal: 11,
     paddingVertical: 5,
-    borderRadius: 16,
+    borderRadius: 4,
     flexShrink: 0,
   },
-  roleBadgeAdmin: { backgroundColor: '#E8F0FE' },
-  roleBadgeText: { fontSize: 12, fontWeight: '600', color: '#5F6368' },
-  roleBadgeTextAdmin: { color: '#1967D2' },
-  tabStrip: { maxWidth: 1040, width: '100%', alignSelf: 'center' },
-  tabStripContent: { paddingHorizontal: 16, gap: 4 },
-  tabPill: {
+  roleBadgeAdmin: { backgroundColor: THEME.oliveLight },
+  roleBadgeDev: { backgroundColor: THEME.ochre },
+  roleBadgeText: { fontSize: 12, fontWeight: '800', color: THEME.ink },
+  roleBadgeTextAdmin: { color: THEME.oliveDark },
+  roleBadgeTextDev: { color: THEME.ink },
+  tabStrip: { maxWidth: 1080, width: '100%', alignSelf: 'center' },
+  tabStripContent: {
+    paddingHorizontal: 16,
+    paddingBottom: 10,
+    paddingTop: 4,
+    gap: 8,
+  },
+  tabBlock: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingVertical: 11,
+    paddingVertical: 8,
     paddingHorizontal: 14,
-    borderBottomWidth: 3,
-    borderBottomColor: 'transparent',
+    borderRadius: 4,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    backgroundColor: THEME.surfaceMuted,
   },
-  tabPillActive: { borderBottomColor: '#1A73E8' },
-  tabPillText: { fontSize: 14, fontWeight: '600', color: '#5F6368' },
-  tabPillTextActive: { color: '#1A73E8' },
+  tabBlockActive: {
+    backgroundColor: THEME.olive,
+  },
+  tabBlockText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: THEME.ink,
+  },
+  tabBlockTextActive: {
+    color: THEME.textOnDark,
+  },
   badgeDot: {
-    backgroundColor: '#D93025',
-    borderRadius: 10,
-    minWidth: 18,
-    height: 18,
-    paddingHorizontal: 5,
+    backgroundColor: THEME.terracotta,
+    borderWidth: 1.5,
+    borderColor: THEME.border,
+    borderRadius: 3,
+    minWidth: 20,
+    height: 19,
+    paddingHorizontal: 4,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  badgeDotText: { color: '#FFFFFF', fontSize: 10, fontWeight: '700' },
+  badgeDotText: { color: THEME.textOnDark, fontSize: 10, fontWeight: '900' },
   lockedChainShell: {
     flex: 1,
     width: '100%',
@@ -625,6 +688,5 @@ const styles = StyleSheet.create({
   },
   workspaceScroll: { flex: 1 },
   workspaceContent: { padding: 16, paddingBottom: 56 },
-  contentColumn: { maxWidth: 880, width: '100%', alignSelf: 'center' },
-  pressed: { opacity: 0.78 },
+  contentColumn: { maxWidth: 900, width: '100%', alignSelf: 'center' },
 });

@@ -4,7 +4,6 @@ import {
   KeyboardAvoidingView,
   Modal,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,12 +11,14 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import { AnimatedButton } from '@/components/AnimatedButton';
 import {
   CrossPlatformDateInput,
   CrossPlatformTimeInput,
 } from '@/components/CrossPlatformDateTimeInput';
 import { showAppAlert } from '@/lib/notifications';
 import { supabase } from '@/lib/supabase';
+import { THEME } from '@/lib/theme';
 import { CalendarEvent, EventResponse, SquadronMember } from '@/types/squadron';
 
 interface EventsTabProps {
@@ -25,6 +26,7 @@ interface EventsTabProps {
   members?: SquadronMember[];
   currentUserId: string;
   isAdmin: boolean;
+  isDevUser?: boolean;
   selectedEventId?: string | null;
   onSelectEvent?: (event: { id: string; name: string } | null) => void;
   onNavigateToAttendance?: () => void;
@@ -98,6 +100,7 @@ export default function EventsTab({
   members = [],
   currentUserId,
   isAdmin,
+  isDevUser = false,
   selectedEventId,
   onSelectEvent,
   onNavigateToAttendance,
@@ -143,22 +146,30 @@ export default function EventsTab({
 
   const isEventVisibleToUser = useCallback(
     (ev: CalendarEvent) =>
-      Boolean(currentUserId) &&
-      (ev.created_by === currentUserId ||
-        (Array.isArray(ev.invited_user_ids) && ev.invited_user_ids.includes(currentUserId))),
-    [currentUserId]
+      isDevUser ||
+      (Boolean(currentUserId) &&
+        (ev.created_by === currentUserId ||
+          (Array.isArray(ev.invited_user_ids) &&
+            ev.invited_user_ids.includes(currentUserId)))),
+    [currentUserId, isDevUser]
   );
 
   const fetchEvents = useCallback(async () => {
     if (!currentUserId) return;
     try {
       setLoading(true);
-      const { data, error } = await supabase
+      let query = supabase
         .from('squadron_calendar_events')
         .select('*')
-        .eq('squadron_id', squadronId)
-        .or(`created_by.eq.${currentUserId},invited_user_ids.cs.{${currentUserId}}`)
-        .order('event_date', { ascending: true });
+        .eq('squadron_id', squadronId);
+
+      if (!isDevUser) {
+        query = query.or(
+          `created_by.eq.${currentUserId},invited_user_ids.cs.{${currentUserId}}`
+        );
+      }
+
+      const { data, error } = await query.order('event_date', { ascending: true });
       if (error) throw error;
       const visible = (Array.isArray(data) ? data : []).filter(isEventVisibleToUser);
       setEvents(visible);
@@ -167,7 +178,7 @@ export default function EventsTab({
     } finally {
       setLoading(false);
     }
-  }, [squadronId, currentUserId, isEventVisibleToUser]);
+  }, [squadronId, currentUserId, isDevUser, isEventVisibleToUser]);
 
   useEffect(() => {
     fetchEvents();
@@ -450,23 +461,27 @@ export default function EventsTab({
             Are you sure you want to delete &quot;{confirmDeleteEvent?.name}&quot;?
           </Text>
           <View style={styles.modalFooter}>
-            <Pressable
+            <AnimatedButton
+              elevated
+              shadowOffset={2}
               onPress={() => setConfirmDeleteEvent(null)}
-              style={({ pressed }) => [styles.cancelBtn, pressed && styles.pressed]}
+              style={styles.cancelBtn}
             >
               <Text style={styles.cancelBtnText}>Cancel</Text>
-            </Pressable>
-            <Pressable
+            </AnimatedButton>
+            <AnimatedButton
+              elevated
+              shadowOffset={3}
               onPress={() => confirmDeleteEvent && handleDeleteEvent(confirmDeleteEvent.id)}
               disabled={Boolean(deletingEventId)}
-              style={({ pressed }) => [styles.confirmDeleteBtn, pressed && styles.pressed]}
+              style={styles.confirmDeleteBtn}
             >
               {deletingEventId ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
+                <ActivityIndicator size="small" color={THEME.textOnDark} />
               ) : (
                 <Text style={styles.confirmDeleteBtnText}>Delete</Text>
               )}
-            </Pressable>
+            </AnimatedButton>
           </View>
         </View>
       </View>
@@ -499,12 +514,12 @@ export default function EventsTab({
             nestedScrollEnabled
           >
             <Text style={styles.modalTitle}>
-              {editingId ? 'Edit Event' : 'Create Squadron Event'}
+              {editingId ? 'Edit Event' : 'Schedule Squadron Event'}
             </Text>
             <Text style={styles.modalSubtitle}>
               {editingId
-                ? 'Update event properties or add/remove invited people.'
-                : 'Only invited people and you (the creator) will see this event.'}
+                ? 'Update event details or adjust invited personnel.'
+                : 'Invited personnel and you will see this event on your schedule.'}
             </Text>
 
             <View style={styles.inputGroup}>
@@ -512,7 +527,7 @@ export default function EventsTab({
               <TextInput
                 style={styles.textInput}
                 placeholder="e.g., Weekly Squadron Meeting, FTX, Aerospace Night..."
-                placeholderTextColor="#94A3B8"
+                placeholderTextColor={THEME.textMuted}
                 value={eventName}
                 onChangeText={setEventName}
               />
@@ -529,7 +544,7 @@ export default function EventsTab({
                 {quickDates.map((d) => {
                   const isActive = eventDate === d.value;
                   return (
-                    <Pressable
+                    <AnimatedButton
                       key={d.label}
                       onPress={() => setEventDate(d.value)}
                       style={[styles.presetChip, isActive && styles.presetChipActive]}
@@ -542,7 +557,7 @@ export default function EventsTab({
                       >
                         {d.label}
                       </Text>
-                    </Pressable>
+                    </AnimatedButton>
                   );
                 })}
               </ScrollView>
@@ -576,7 +591,7 @@ export default function EventsTab({
                 {TIME_PRESETS.map((preset) => {
                   const isActive = startTime === preset.start && endTime === preset.end;
                   return (
-                    <Pressable
+                    <AnimatedButton
                       key={preset.label}
                       onPress={() => {
                         setStartTime(preset.start);
@@ -592,7 +607,7 @@ export default function EventsTab({
                       >
                         {preset.label}
                       </Text>
-                    </Pressable>
+                    </AnimatedButton>
                   );
                 })}
               </ScrollView>
@@ -603,7 +618,7 @@ export default function EventsTab({
               <TextInput
                 style={styles.textInput}
                 placeholder="e.g., Squadron Headquarters, Hangar 2..."
-                placeholderTextColor="#94A3B8"
+                placeholderTextColor={THEME.textMuted}
                 value={location}
                 onChangeText={setLocation}
               />
@@ -612,9 +627,9 @@ export default function EventsTab({
             <View style={styles.inputGroup}>
               <Text style={styles.inputLabel}>Details / Uniform (Optional)</Text>
               <TextInput
-                style={[styles.textInput, { minHeight: 56 }]}
+                style={[styles.textInput, { minHeight: 60 }]}
                 placeholder="e.g., ABU / Blues, bring hydration pack..."
-                placeholderTextColor="#94A3B8"
+                placeholderTextColor={THEME.textMuted}
                 multiline
                 value={description}
                 onChangeText={setDescription}
@@ -623,15 +638,15 @@ export default function EventsTab({
 
             <View style={styles.inviteHeaderRow}>
               <Text style={styles.inputLabel}>
-                Select People ({selectedInvitees.size}/{safeMembers.length})
+                Invited Personnel ({selectedInvitees.size}/{safeMembers.length})
               </Text>
-              <Pressable onPress={toggleSelectAll}>
+              <AnimatedButton onPress={toggleSelectAll} style={styles.selectAllBtn}>
                 <Text style={styles.selectAllText}>
                   {selectedInvitees.size === safeMembers.length && safeMembers.length > 0
                     ? 'Clear Others'
                     : 'Select All'}
                 </Text>
-              </Pressable>
+              </AnimatedButton>
             </View>
 
             <View style={styles.rosterListBox}>
@@ -639,7 +654,7 @@ export default function EventsTab({
                 const isLocked = member.user_id === requiredUserId;
                 const isSelected = isLocked || selectedInvitees.has(member.user_id);
                 return (
-                  <Pressable
+                  <AnimatedButton
                     key={member.id || member.user_id}
                     onPress={() => {
                       if (isLocked) return;
@@ -696,14 +711,16 @@ export default function EventsTab({
                         </Text>
                       )}
                     </View>
-                  </Pressable>
+                  </AnimatedButton>
                 );
               })}
             </View>
 
             <View style={styles.modalFooter}>
-              <Pressable
-                style={({ pressed }) => [styles.cancelBtn, pressed && styles.pressed]}
+              <AnimatedButton
+                elevated
+                shadowOffset={2}
+                style={styles.cancelBtn}
                 onPress={() => {
                   setModalVisible(false);
                   setEditingId(null);
@@ -711,24 +728,22 @@ export default function EventsTab({
                 disabled={saving}
               >
                 <Text style={styles.cancelBtnText}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                style={({ pressed }) => [
-                  styles.submitBtn,
-                  pressed && styles.pressed,
-                  saving && styles.disabled,
-                ]}
+              </AnimatedButton>
+              <AnimatedButton
+                elevated
+                shadowOffset={3}
+                style={styles.submitBtn}
                 onPress={handleSaveEvent}
                 disabled={saving}
               >
                 {saving ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <ActivityIndicator size="small" color={THEME.textOnDark} />
                 ) : (
                   <Text style={styles.submitBtnText}>
                     {editingId ? 'Save Changes' : 'Create Event'}
                   </Text>
                 )}
-              </Pressable>
+              </AnimatedButton>
             </View>
           </ScrollView>
         </View>
@@ -752,31 +767,37 @@ export default function EventsTab({
     return (
       <View style={styles.container}>
         <View style={styles.dashboardTopBar}>
-          <Pressable
+          <AnimatedButton
+            elevated
+            shadowOffset={2}
             onPress={() => setActiveEvent(null)}
-            style={({ pressed }) => [styles.backMenuBtn, pressed && styles.pressed]}
+            style={styles.backMenuBtn}
           >
-            <Text style={styles.backMenuBtnText}>‹ All Events</Text>
-          </Pressable>
+            <Text style={styles.backMenuBtnText}>← All Events</Text>
+          </AnimatedButton>
           {canModifyEvent && (
             <View style={styles.dashboardTopActions}>
-              <Pressable
+              <AnimatedButton
+                elevated
+                shadowOffset={2}
                 onPress={() => openEditModal(activeEvent)}
-                style={({ pressed }) => [styles.editBtn, pressed && styles.pressed]}
+                style={styles.editBtn}
               >
                 <Text style={styles.editBtnText}>Edit</Text>
-              </Pressable>
-              <Pressable
+              </AnimatedButton>
+              <AnimatedButton
+                elevated
+                shadowOffset={2}
                 disabled={deletingEventId === activeEvent.id}
                 onPress={() => setConfirmDeleteEvent(activeEvent)}
-                style={({ pressed }) => [styles.deleteBtn, pressed && styles.pressed]}
+                style={styles.deleteBtn}
               >
                 {deletingEventId === activeEvent.id ? (
-                  <ActivityIndicator size="small" color="#DC2626" />
+                  <ActivityIndicator size="small" color={THEME.terracottaDark} />
                 ) : (
                   <Text style={styles.deleteBtnText}>Delete</Text>
                 )}
-              </Pressable>
+              </AnimatedButton>
             </View>
           )}
         </View>
@@ -799,15 +820,15 @@ export default function EventsTab({
               </Text>
             </View>
           </View>
-          <Text style={[styles.dashboardTitle, isNarrow && { fontSize: 18 }]}>
+          <Text style={[styles.dashboardTitle, isNarrow && { fontSize: 19 }]}>
             {activeEvent.name}
           </Text>
           <Text style={styles.dashboardMeta}>
-            📅 {formatDisplayDate(activeEvent.event_date)}
+            Date: {formatDisplayDate(activeEvent.event_date)}
           </Text>
-          <Text style={styles.dashboardMetaSub}>🕒 {activeEvent.event_time}</Text>
+          <Text style={styles.dashboardMetaSub}>Time: {activeEvent.event_time}</Text>
           {Boolean(activeEvent.location) && (
-            <Text style={styles.dashboardLocation}>📍 {activeEvent.location}</Text>
+            <Text style={styles.dashboardLocation}>Location: {activeEvent.location}</Text>
           )}
           {Boolean(activeEvent.description) && (
             <View style={styles.descriptionBox}>
@@ -817,37 +838,38 @@ export default function EventsTab({
           {(hasAttendance || canRequestAttendance) && (
             <View style={styles.dashboardActionStrip}>
               {hasAttendance ? (
-                <Pressable
+                <AnimatedButton
+                  elevated
+                  shadowOffset={3}
                   onPress={() => onNavigateToAttendance?.()}
-                  style={({ pressed }) => [
+                  style={[
                     styles.viewAttendanceBtn,
                     isNarrow && { width: '100%', alignItems: 'center' },
-                    pressed && styles.pressed,
                   ]}
                 >
-                  <Text style={styles.viewAttendanceBtnText}>Open in Attendance Tab ›</Text>
-                </Pressable>
+                  <Text style={styles.viewAttendanceBtnText}>Open in Attendance Tab →</Text>
+                </AnimatedButton>
               ) : (
                 canRequestAttendance && (
-                  <Pressable
+                  <AnimatedButton
+                    elevated
+                    shadowOffset={3}
                     disabled={requestingAttendance}
                     onPress={() => handleRequestAttendance(activeEvent)}
-                    style={({ pressed }) => [
+                    style={[
                       styles.requestAttendanceBtn,
                       isNarrow && { width: '100%' },
-                      requestingAttendance && styles.disabled,
-                      pressed && styles.pressed,
                     ]}
                   >
                     {requestingAttendance ? (
-                      <ActivityIndicator size="small" color="#FFFFFF" />
+                      <ActivityIndicator size="small" color={THEME.textOnDark} />
                     ) : (
                       <Text style={styles.requestAttendanceBtnText}>
                         Request Attendance ({invitedIds.length}{' '}
                         {invitedIds.length === 1 ? 'Person' : 'People'})
                       </Text>
                     )}
-                  </Pressable>
+                  </AnimatedButton>
                 )
               )}
             </View>
@@ -859,7 +881,7 @@ export default function EventsTab({
             <Text style={styles.sectionHeading}>
               Event Personnel ({invitedIds.length})
             </Text>
-            {loadingResponses && <ActivityIndicator size="small" color="#1D4ED8" />}
+            {loadingResponses && <ActivityIndicator size="small" color={THEME.olive} />}
           </View>
           {invitedIds.length === 0 ? (
             <Text style={styles.emptyPeopleText}>
@@ -926,11 +948,17 @@ export default function EventsTab({
     <View style={styles.container}>
       <View style={styles.headerRow}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.title}>My Events</Text>
-          <Text style={styles.subtitle}>Events you created or were invited to.</Text>
+          <Text style={styles.title}>Squadron Schedule</Text>
+          <Text style={styles.subtitle}>
+            {isDevUser
+              ? 'All scheduled events in this squadron (Dev Access).'
+              : 'Events you created or were invited to attend.'}
+          </Text>
         </View>
         {canCreateEvents && (
-          <Pressable
+          <AnimatedButton
+            elevated
+            shadowOffset={3}
             onPress={() => {
               setEditingId(null);
               setEventName('');
@@ -944,24 +972,24 @@ export default function EventsTab({
               setSelectedInvitees(allIds);
               setModalVisible(true);
             }}
-            style={({ pressed }) => [styles.createBtn, pressed && styles.pressed]}
+            style={styles.createBtn}
           >
             <Text style={styles.createBtnText}>+ Create Event</Text>
-          </Pressable>
+          </AnimatedButton>
         )}
       </View>
 
       {loading ? (
         <View style={styles.centeredBox}>
-          <ActivityIndicator size="large" color="#1D4ED8" />
+          <ActivityIndicator size="large" color={THEME.olive} />
         </View>
       ) : events.length === 0 ? (
         <View style={styles.emptyCard}>
-          <Text style={styles.emptyTitle}>No Events Visible</Text>
+          <Text style={styles.emptyTitle}>No Events Scheduled</Text>
           <Text style={styles.emptySubtitle}>
             {canCreateEvents
-              ? 'Tap "+ Create Event" to schedule an event and invite members.'
-              : 'Events you are invited to will appear here.'}
+              ? 'Click "+ Create Event" to schedule a meeting or activity.'
+              : 'Events you are invited to will show up here.'}
           </Text>
         </View>
       ) : (
@@ -971,10 +999,12 @@ export default function EventsTab({
             : 0;
           const hasAttendance = Boolean(ev.attendance_event_id);
           return (
-            <Pressable
+            <AnimatedButton
               key={ev.id}
+              elevated
+              shadowOffset={3}
               onPress={() => setActiveEvent({ id: ev.id, name: ev.name })}
-              style={({ pressed }) => [styles.eventCard, pressed && styles.pressed]}
+              style={styles.eventCard}
             >
               <View style={styles.eventCardTop}>
                 <View style={{ flex: 1 }}>
@@ -983,15 +1013,15 @@ export default function EventsTab({
                     {formatDisplayDate(ev.event_date)} • {ev.event_time}
                   </Text>
                   {Boolean(ev.location) && (
-                    <Text style={styles.eventCardLocation}>📍 {ev.location}</Text>
+                    <Text style={styles.eventCardLocation}>Location: {ev.location}</Text>
                   )}
                 </View>
-                <Text style={styles.openDashboardChevron}>Open ›</Text>
+                <Text style={styles.openDashboardChevron}>Details →</Text>
               </View>
               <View style={styles.eventCardFooter}>
                 <View style={styles.peopleCountPill}>
                   <Text style={styles.peopleCountText}>
-                    👥 {peopleCount} {peopleCount === 1 ? 'Person' : 'People'}
+                    {peopleCount} {peopleCount === 1 ? 'Person' : 'People'}
                   </Text>
                 </View>
                 <View
@@ -1006,11 +1036,11 @@ export default function EventsTab({
                       hasAttendance ? styles.statusPillSentText : styles.statusPillPendingText,
                     ]}
                   >
-                    {hasAttendance ? '✓ Attendance Requested' : 'Not Requested'}
+                    {hasAttendance ? '✓ Attendance Requested' : 'RSVP Not Sent'}
                   </Text>
                 </View>
               </View>
-            </Pressable>
+            </AnimatedButton>
           );
         })
       )}
@@ -1031,34 +1061,35 @@ const styles = StyleSheet.create({
     gap: 10,
     marginBottom: 16,
   },
-  title: { fontSize: 18, fontWeight: '700', color: '#1E293B' },
-  subtitle: { fontSize: 13, color: '#64748B', marginTop: 2 },
+  title: { fontSize: 19, fontWeight: '900', color: THEME.ink },
+  subtitle: { fontSize: 13, fontWeight: '600', color: THEME.textSecondary, marginTop: 2 },
   createBtn: {
-    backgroundColor: '#1D4ED8',
+    backgroundColor: THEME.olive,
+    borderWidth: 2,
+    borderColor: THEME.border,
     paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: 8,
+    paddingHorizontal: 15,
+    borderRadius: 4,
   },
-  createBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
+  createBtnText: { color: THEME.textOnDark, fontSize: 13, fontWeight: '800' },
   centeredBox: { paddingVertical: 40, alignItems: 'center' },
   emptyCard: {
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderColor: '#CBD5E1',
-    borderRadius: 12,
-    padding: 28,
+    backgroundColor: THEME.surface,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    borderRadius: 6,
+    padding: 30,
     alignItems: 'center',
   },
-  emptyTitle: { fontSize: 15, fontWeight: '700', color: '#334155', marginBottom: 4 },
-  emptySubtitle: { fontSize: 13, color: '#64748B', textAlign: 'center' },
+  emptyTitle: { fontSize: 16, fontWeight: '900', color: THEME.ink, marginBottom: 4 },
+  emptySubtitle: { fontSize: 13, color: THEME.textSecondary, textAlign: 'center' },
   eventCard: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 12,
-    padding: 15,
-    marginBottom: 12,
+    backgroundColor: THEME.surface,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    borderRadius: 6,
+    padding: 16,
+    marginBottom: 14,
   },
   eventCardTop: {
     flexDirection: 'row',
@@ -1067,32 +1098,45 @@ const styles = StyleSheet.create({
     gap: 10,
     marginBottom: 12,
   },
-  eventCardTitle: { fontSize: 16, fontWeight: '700', color: '#0F172A' },
-  eventCardMeta: { fontSize: 13, color: '#475569', marginTop: 3 },
-  eventCardLocation: { fontSize: 12, color: '#64748B', marginTop: 3 },
-  openDashboardChevron: { fontSize: 13, fontWeight: '700', color: '#1D4ED8', flexShrink: 0 },
+  eventCardTitle: { fontSize: 17, fontWeight: '900', color: THEME.ink },
+  eventCardMeta: { fontSize: 13, fontWeight: '700', color: THEME.oliveDark, marginTop: 3 },
+  eventCardLocation: { fontSize: 12, fontWeight: '600', color: THEME.textSecondary, marginTop: 3 },
+  openDashboardChevron: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: THEME.oliveDark,
+    flexShrink: 0,
+  },
   eventCardFooter: {
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
     gap: 8,
     paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
+    borderTopWidth: 1.5,
+    borderTopColor: THEME.surfaceMuted,
   },
   peopleCountPill: {
-    backgroundColor: '#F1F5F9',
+    backgroundColor: THEME.surfaceMuted,
+    borderWidth: 1.5,
+    borderColor: THEME.border,
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 6,
+    borderRadius: 4,
   },
-  peopleCountText: { fontSize: 12, fontWeight: '600', color: '#334155' },
-  statusPill: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6 },
-  statusPillSent: { backgroundColor: '#DCFCE7' },
-  statusPillPending: { backgroundColor: '#FEF3C7' },
-  statusPillText: { fontSize: 12, fontWeight: '700' },
-  statusPillSentText: { color: '#15803D' },
-  statusPillPendingText: { color: '#B45309' },
+  peopleCountText: { fontSize: 12, fontWeight: '800', color: THEME.ink },
+  statusPill: {
+    borderWidth: 1.5,
+    borderColor: THEME.border,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 4,
+  },
+  statusPillSent: { backgroundColor: THEME.mossLight },
+  statusPillPending: { backgroundColor: THEME.ochreLight },
+  statusPillText: { fontSize: 12, fontWeight: '800' },
+  statusPillSentText: { color: THEME.oliveDark },
+  statusPillPendingText: { color: THEME.ochreDark },
   dashboardTopBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1103,86 +1147,96 @@ const styles = StyleSheet.create({
   },
   dashboardTopActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   backMenuBtn: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
+    backgroundColor: THEME.surfaceMuted,
+    borderWidth: 2,
+    borderColor: THEME.border,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 8,
+    borderRadius: 4,
   },
-  backMenuBtnText: { fontSize: 13, fontWeight: '700', color: '#1E293B' },
+  backMenuBtnText: { fontSize: 13, fontWeight: '800', color: THEME.ink },
   editBtn: {
-    backgroundColor: '#EFF6FF',
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
+    backgroundColor: THEME.slateLight,
+    borderWidth: 2,
+    borderColor: THEME.border,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 8,
+    borderRadius: 4,
   },
-  editBtnText: { fontSize: 13, fontWeight: '700', color: '#1D4ED8' },
+  editBtnText: { fontSize: 13, fontWeight: '800', color: THEME.slateDark },
   deleteBtn: {
-    backgroundColor: '#FEF2F2',
-    borderWidth: 1,
-    borderColor: '#FECACA',
+    backgroundColor: THEME.terracottaLight,
+    borderWidth: 2,
+    borderColor: THEME.border,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 8,
+    borderRadius: 4,
   },
-  deleteBtnText: { fontSize: 13, fontWeight: '700', color: '#DC2626' },
+  deleteBtnText: { fontSize: 13, fontWeight: '800', color: THEME.terracottaDark },
   dashboardHeroCard: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 14,
+    backgroundColor: THEME.surface,
+    borderWidth: 2.5,
+    borderColor: THEME.border,
+    borderRadius: 6,
     padding: 18,
     marginBottom: 14,
+    shadowColor: THEME.shadow,
+    shadowOffset: { width: 4, height: 4 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
   },
-  badgeRow: { flexDirection: 'row', flexWrap: 'wrap', marginBottom: 8 },
-  dashboardTitle: { fontSize: 20, fontWeight: '800', color: '#0F172A' },
-  dashboardMeta: { fontSize: 14, fontWeight: '600', color: '#334155', marginTop: 6 },
-  dashboardMetaSub: { fontSize: 14, fontWeight: '600', color: '#334155', marginTop: 3 },
-  dashboardLocation: { fontSize: 13, color: '#64748B', marginTop: 5 },
+  badgeRow: { flexDirection: 'row', flexWrap: 'wrap', marginBottom: 10 },
+  dashboardTitle: { fontSize: 21, fontWeight: '900', color: THEME.ink },
+  dashboardMeta: { fontSize: 14, fontWeight: '700', color: THEME.oliveDark, marginTop: 6 },
+  dashboardMetaSub: { fontSize: 14, fontWeight: '700', color: THEME.ink, marginTop: 3 },
+  dashboardLocation: { fontSize: 13, fontWeight: '600', color: THEME.textSecondary, marginTop: 5 },
   descriptionBox: {
-    backgroundColor: '#F8FAFC',
-    borderRadius: 8,
+    backgroundColor: THEME.surfaceMuted,
+    borderRadius: 4,
     padding: 12,
     marginTop: 12,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderWidth: 1.5,
+    borderColor: THEME.border,
   },
-  descriptionText: { fontSize: 13, color: '#334155', lineHeight: 19 },
+  descriptionText: { fontSize: 14, color: THEME.ink, lineHeight: 20, fontWeight: '500' },
   dashboardActionStrip: {
     marginTop: 16,
     paddingTop: 14,
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
+    borderTopWidth: 1.5,
+    borderTopColor: THEME.surfaceMuted,
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 10,
   },
   requestAttendanceBtn: {
-    backgroundColor: '#1D4ED8',
+    backgroundColor: THEME.olive,
+    borderWidth: 2,
+    borderColor: THEME.border,
     paddingVertical: 11,
     paddingHorizontal: 16,
-    borderRadius: 8,
+    borderRadius: 4,
     alignItems: 'center',
   },
-  requestAttendanceBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
+  requestAttendanceBtnText: { color: THEME.textOnDark, fontSize: 14, fontWeight: '800' },
   viewAttendanceBtn: {
-    backgroundColor: '#EFF6FF',
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
+    backgroundColor: THEME.ochreLight,
+    borderWidth: 2,
+    borderColor: THEME.border,
     paddingVertical: 10,
     paddingHorizontal: 14,
-    borderRadius: 8,
+    borderRadius: 4,
   },
-  viewAttendanceBtnText: { color: '#1D4ED8', fontSize: 13, fontWeight: '700' },
+  viewAttendanceBtnText: { color: THEME.ink, fontSize: 13, fontWeight: '800' },
   dashboardSectionCard: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 14,
+    backgroundColor: THEME.surface,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    borderRadius: 6,
     padding: 16,
+    shadowColor: THEME.shadow,
+    shadowOffset: { width: 3, height: 3 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
   },
   sectionHeaderRow: {
     flexDirection: 'row',
@@ -1190,89 +1244,112 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 10,
   },
-  sectionHeading: { fontSize: 15, fontWeight: '700', color: '#0F172A' },
-  emptyPeopleText: { fontSize: 13, color: '#64748B', fontStyle: 'italic' },
+  sectionHeading: { fontSize: 16, fontWeight: '900', color: THEME.ink },
+  emptyPeopleText: { fontSize: 13, color: THEME.textMuted, fontStyle: 'italic' },
   personRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
     paddingVertical: 10,
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
+    borderTopWidth: 1.5,
+    borderTopColor: THEME.surfaceMuted,
   },
   personInfo: { flex: 1, minWidth: 0 },
-  personName: { fontSize: 14, fontWeight: '600', color: '#0F172A' },
-  personEmail: { fontSize: 12, color: '#64748B', marginTop: 1 },
+  personName: { fontSize: 14, fontWeight: '800', color: THEME.ink },
+  personEmail: { fontSize: 12, fontWeight: '600', color: THEME.textMuted, marginTop: 1 },
   rsvpBadge: {
+    borderWidth: 1.5,
+    borderColor: THEME.border,
     paddingHorizontal: 9,
     paddingVertical: 4,
-    borderRadius: 6,
+    borderRadius: 4,
     flexShrink: 0,
   },
-  rsvpYes: { backgroundColor: '#DCFCE7' },
-  rsvpYesText: { color: '#15803D' },
-  rsvpNo: { backgroundColor: '#FEE2E2' },
-  rsvpNoText: { color: '#B91C1C' },
-  rsvpMaybe: { backgroundColor: '#FEF3C7' },
-  rsvpMaybeText: { color: '#B45309' },
-  rsvpNa: { backgroundColor: '#F1F5F9' },
-  rsvpNaText: { color: '#475569' },
-  rsvpBadgeText: { fontSize: 11, fontWeight: '700' },
+  rsvpYes: { backgroundColor: THEME.mossLight },
+  rsvpYesText: { color: THEME.oliveDark },
+  rsvpNo: { backgroundColor: THEME.terracottaLight },
+  rsvpNoText: { color: THEME.terracottaDark },
+  rsvpMaybe: { backgroundColor: THEME.ochreLight },
+  rsvpMaybeText: { color: THEME.ochreDark },
+  rsvpNa: { backgroundColor: THEME.surfaceMuted },
+  rsvpNaText: { color: THEME.textSecondary },
+  rsvpBadgeText: { fontSize: 11, fontWeight: '800' },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.55)',
+    backgroundColor: 'rgba(31, 36, 29, 0.62)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 14,
   },
   modalCard: {
     width: '100%',
-    maxWidth: 480,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
+    maxWidth: 490,
+    backgroundColor: THEME.surface,
+    borderRadius: 6,
     padding: 20,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderWidth: 2.5,
+    borderColor: THEME.border,
+    shadowColor: THEME.shadow,
+    shadowOffset: { width: 6, height: 6 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
   },
   confirmModalCard: {
     width: '100%',
     maxWidth: 400,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
+    backgroundColor: THEME.surface,
+    borderRadius: 6,
     padding: 20,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderWidth: 2.5,
+    borderColor: THEME.border,
+    shadowColor: THEME.shadow,
+    shadowOffset: { width: 6, height: 6 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
   },
-  modalTitle: { fontSize: 18, fontWeight: '700', color: '#0F172A', marginBottom: 4 },
-  modalSubtitle: { fontSize: 13, color: '#64748B', marginBottom: 16 },
+  modalTitle: { fontSize: 19, fontWeight: '900', color: THEME.ink, marginBottom: 4 },
+  modalSubtitle: { fontSize: 13, color: THEME.textSecondary, marginBottom: 16 },
   inputGroup: { marginBottom: 14 },
-  inputLabel: { fontSize: 12, fontWeight: '700', color: '#334155', marginBottom: 6 },
-  subFieldLabel: { fontSize: 11, fontWeight: '600', color: '#64748B', marginBottom: 4 },
+  inputLabel: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: THEME.ink,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+    marginBottom: 6,
+  },
+  subFieldLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: THEME.textSecondary,
+    marginBottom: 4,
+  },
   twoColRow: { flexDirection: 'row', gap: 10 },
   textInput: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 8,
+    backgroundColor: THEME.surface,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    borderRadius: 4,
     paddingHorizontal: 12,
-    paddingVertical: 9,
-    fontSize: 16,
-    color: '#0F172A',
+    paddingVertical: 10,
+    fontSize: 15,
+    fontWeight: '600',
+    color: THEME.ink,
   },
   presetChipRow: { flexDirection: 'row', marginTop: 8 },
   presetChip: {
-    backgroundColor: '#F1F5F9',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 999,
+    backgroundColor: THEME.surfaceMuted,
+    borderWidth: 1.5,
+    borderColor: THEME.border,
+    borderRadius: 4,
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingVertical: 6,
     marginRight: 6,
   },
-  presetChipActive: { backgroundColor: '#EFF6FF', borderColor: '#1D4ED8' },
-  presetChipText: { fontSize: 11, fontWeight: '600', color: '#475569' },
-  presetChipTextActive: { color: '#1D4ED8', fontWeight: '700' },
+  presetChipActive: { backgroundColor: THEME.olive },
+  presetChipText: { fontSize: 11, fontWeight: '800', color: THEME.ink },
+  presetChipTextActive: { color: THEME.textOnDark },
   inviteHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1280,12 +1357,20 @@ const styles = StyleSheet.create({
     marginTop: 4,
     marginBottom: 6,
   },
-  selectAllText: { fontSize: 12, fontWeight: '600', color: '#1D4ED8' },
+  selectAllBtn: {
+    backgroundColor: THEME.surfaceMuted,
+    borderWidth: 1.5,
+    borderColor: THEME.border,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 3,
+  },
+  selectAllText: { fontSize: 11, fontWeight: '800', color: THEME.oliveDark },
   rosterListBox: {
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 8,
-    backgroundColor: '#F8FAFC',
+    borderWidth: 2,
+    borderColor: THEME.border,
+    borderRadius: 4,
+    backgroundColor: THEME.surface,
     marginBottom: 16,
     overflow: 'hidden',
   },
@@ -1295,40 +1380,43 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingVertical: 10,
     paddingHorizontal: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
+    borderBottomWidth: 1.5,
+    borderBottomColor: THEME.surfaceMuted,
   },
-  inviteOptionRowActive: { backgroundColor: '#EFF6FF' },
-  inviteOptionRowLocked: { backgroundColor: '#F1F5F9' },
+  inviteOptionRowActive: { backgroundColor: THEME.oliveLight },
+  inviteOptionRowLocked: { backgroundColor: THEME.surfaceMuted },
   checkbox: {
-    width: 18,
-    height: 18,
-    borderRadius: 4,
-    borderWidth: 1.5,
-    borderColor: '#94A3B8',
+    width: 19,
+    height: 19,
+    borderRadius: 3,
+    borderWidth: 2,
+    borderColor: THEME.border,
+    backgroundColor: THEME.surface,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
-  checkboxChecked: { backgroundColor: '#1D4ED8', borderColor: '#1D4ED8' },
-  checkboxLocked: { backgroundColor: '#94A3B8', borderColor: '#94A3B8' },
-  checkboxMark: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
+  checkboxChecked: { backgroundColor: THEME.olive },
+  checkboxLocked: { backgroundColor: THEME.slate },
+  checkboxMark: { color: THEME.textOnDark, fontSize: 12, fontWeight: '900' },
   inviteNameRow: {
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
     gap: 6,
   },
-  inviteMemberName: { fontSize: 14, fontWeight: '600', color: '#0F172A' },
-  inviteMemberNameLocked: { color: '#64748B' },
+  inviteMemberName: { fontSize: 14, fontWeight: '800', color: THEME.ink },
+  inviteMemberNameLocked: { color: THEME.textSecondary },
   creatorLockPill: {
-    backgroundColor: '#E2E8F0',
+    backgroundColor: THEME.ochreLight,
+    borderWidth: 1,
+    borderColor: THEME.border,
     paddingHorizontal: 6,
     paddingVertical: 2,
-    borderRadius: 4,
+    borderRadius: 3,
   },
-  creatorLockPillText: { fontSize: 10, fontWeight: '700', color: '#475569' },
-  inviteMemberEmail: { fontSize: 11, color: '#64748B' },
+  creatorLockPillText: { fontSize: 10, fontWeight: '800', color: THEME.ink },
+  inviteMemberEmail: { fontSize: 11, fontWeight: '600', color: THEME.textMuted },
   modalFooter: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
@@ -1336,29 +1424,32 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   cancelBtn: {
+    backgroundColor: THEME.surfaceMuted,
     paddingVertical: 10,
     paddingHorizontal: 14,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
+    borderRadius: 4,
+    borderWidth: 2,
+    borderColor: THEME.border,
   },
-  cancelBtnText: { fontSize: 14, fontWeight: '600', color: '#475569' },
+  cancelBtnText: { fontSize: 14, fontWeight: '800', color: THEME.ink },
   submitBtn: {
-    backgroundColor: '#1D4ED8',
+    backgroundColor: THEME.olive,
+    borderWidth: 2,
+    borderColor: THEME.border,
     paddingVertical: 10,
     paddingHorizontal: 18,
-    borderRadius: 8,
+    borderRadius: 4,
     alignItems: 'center',
   },
-  submitBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '600' },
+  submitBtnText: { color: THEME.textOnDark, fontSize: 14, fontWeight: '800' },
   confirmDeleteBtn: {
-    backgroundColor: '#DC2626',
+    backgroundColor: THEME.terracotta,
+    borderWidth: 2,
+    borderColor: THEME.border,
     paddingVertical: 10,
     paddingHorizontal: 18,
-    borderRadius: 8,
+    borderRadius: 4,
     alignItems: 'center',
   },
-  confirmDeleteBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
-  pressed: { opacity: 0.8 },
-  disabled: { opacity: 0.6 },
+  confirmDeleteBtnText: { color: THEME.textOnDark, fontSize: 14, fontWeight: '800' },
 });
