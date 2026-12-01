@@ -49,6 +49,7 @@ export default function HomeScreen() {
 
   const [squadrons, setSquadrons] = useState<Squadron[]>([]);
   const [loadingSquadrons, setLoadingSquadrons] = useState(false);
+  const [unitSearch, setUnitSearch] = useState('');
 
   const [joinModalVisible, setJoinModalVisible] = useState(false);
   const [joinCodeInput, setJoinCodeInput] = useState('');
@@ -684,8 +685,6 @@ export default function HomeScreen() {
     : formatCapMemberName(
         user.user_metadata?.full_name || user.user_metadata?.name || user.email || 'Member'
       );
-
-  const [unitSearch, setUnitSearch] = useState('');
 
   const filteredSquadrons = squadrons.filter((sq) => {
     const q = unitSearch.trim().toLowerCase();
