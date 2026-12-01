@@ -1134,6 +1134,11 @@ export default function EventsTab({
   const selectedDateEvents = eventsByDate.get(selectedCalendarDate) || [];
   const selectedDateIsWeeklyMeeting = isWeeklyMeetingDate(selectedCalendarDate);
 
+  const numCalendarWeeks = Math.max(4, calendarCells.length);
+  const computedDayCellMinHeight = isNarrow
+    ? 64
+    : Math.max(96, Math.floor((height - 290) / numCalendarWeeks));
+
   const WEEKDAY_HEADERS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
   return (
@@ -1245,10 +1250,19 @@ export default function EventsTab({
                 <View key={`week-${wIdx}`} style={styles.calendarWeekRow}>
                   {week.map((cell) => {
                     if (!cell.ymd || cell.day === null) {
-                      return <View key={cell.key} style={styles.dayCellEmpty} />;
+                      return (
+                        <View
+                          key={cell.key}
+                          style={[
+                            styles.dayCellEmpty,
+                            { minHeight: computedDayCellMinHeight },
+                          ]}
+                        />
+                      );
                     }
                     const dayEvents = eventsByDate.get(cell.ymd) || [];
                     const isWeeklyMtg = isWeeklyMeetingDate(cell.ymd);
+                    const weeklyUod = isWeeklyMtg ? getWeeklyCadetUniform(cell.ymd) : null;
                     const isSelected = selectedCalendarDate === cell.ymd;
                     const isToday = todayYmd === cell.ymd;
 
@@ -1256,8 +1270,10 @@ export default function EventsTab({
                       <AnimatedButton
                         key={cell.key}
                         onPress={() => setSelectedCalendarDate(cell.ymd!)}
+                        outerStyle={styles.dayCellOuter}
                         style={[
                           styles.dayCell,
+                          { minHeight: computedDayCellMinHeight },
                           isNarrow && styles.dayCellNarrow,
                           isWeeklyMtg && styles.dayCellWeeklyMtg,
                           isToday && styles.dayCellToday,
@@ -1307,7 +1323,7 @@ export default function EventsTab({
                                 isSelected && styles.dayEventChipTextSelected,
                               ]}
                             >
-                              Weekly Mtg
+                              Weekly Mtg{weeklyUod ? ` • ${weeklyUod}` : ''}
                             </Text>
                           </View>
                         )}
@@ -1579,26 +1595,37 @@ const styles = StyleSheet.create({
     letterSpacing: 0.4,
   },
   calendarGrid: {
+    width: '100%',
     gap: 6,
   },
   calendarWeekRow: {
+    width: '100%',
     flexDirection: 'row',
     gap: 6,
   },
+  dayCellOuter: {
+    flex: 1,
+    flexBasis: 0,
+    minWidth: 0,
+  },
   dayCellEmpty: {
     flex: 1,
-    minHeight: 54,
+    flexBasis: 0,
+    minWidth: 0,
+    minHeight: 74,
     borderRadius: 4,
-    backgroundColor: 'transparent',
+    backgroundColor: THEME.bgSubtle,
+    opacity: 0.35,
   },
   dayCell: {
     flex: 1,
-    minHeight: 74,
+    width: '100%',
+    minHeight: 96,
     backgroundColor: THEME.bgSubtle,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: THEME.borderMuted,
     borderRadius: 4,
-    padding: 6,
+    padding: 8,
     justifyContent: 'flex-start',
   },
   dayCellWeeklyMtg: {

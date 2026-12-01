@@ -911,6 +911,7 @@ export default function StreamTab({
                       <AnimatedButton
                         key={wd.value}
                         onPress={() => setDraftDayOfWeek(wd.value)}
+                        outerStyle={{ flex: 1, minWidth: 44 }}
                         style={[
                           styles.weekdayBtn,
                           selected && styles.weekdayBtnActive,
@@ -974,7 +975,7 @@ export default function StreamTab({
                   </Text>
                   <Text style={styles.autoApplyDesc}>
                     Automatically sets each {selectedDraftDayMeta.full}&apos;s uniform
-                    (Blues, OCPs, or PT) across every month. Turn off for a one-week
+                    (Blues, OCPs, or PTs) across every month. Turn off for a one-week
                     override.
                   </Text>
                 </View>
@@ -1000,6 +1001,7 @@ export default function StreamTab({
                           <AnimatedButton
                             key={`ovr-${u}`}
                             onPress={() => setDraftOverrideUniform(u)}
+                            outerStyle={{ flex: 1 }}
                             style={[
                               styles.uniformSegBtn,
                               active && styles.uniformSegBtnActive,

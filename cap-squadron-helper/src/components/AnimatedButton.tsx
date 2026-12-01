@@ -11,20 +11,33 @@ import {
 
 export interface AnimatedButtonProps extends Omit<PressableProps, 'style'> {
   style?: StyleProp<ViewStyle>;
+  outerStyle?: StyleProp<ViewStyle>;
   contentStyle?: StyleProp<ViewStyle>;
   elevated?: boolean;
   shadowOffset?: number;
   shadowColor?: string;
+  href?: string;
+  hrefAttrs?: {
+    target?: '_blank' | '_self' | '_parent' | '_top' | 'blank';
+    rel?: string;
+    download?: boolean | string;
+  };
   children?: React.ReactNode;
 }
 
 /**
  * Clean, responsive eServices-style blocky button without heavy offset drop-shadows.
+ * Supports `outerStyle` for flex/grid layout sizing on the outer Pressable and
+ * `href` / `hrefAttrs` for genuine `<a target="_blank">` anchor rendering on web.
  */
 export function AnimatedButton({
   style,
+  outerStyle,
   children,
   disabled,
+  href,
+  hrefAttrs,
+  onPress,
   onPressIn,
   onPressOut,
   onHoverIn,
@@ -60,9 +73,19 @@ export function AnimatedButton({
     outputRange: [1, 0.92],
   });
 
+  const webLinkProps =
+    Platform.OS === 'web' && href
+      ? ({
+          href,
+          hrefAttrs: hrefAttrs ?? { target: '_blank', rel: 'noopener noreferrer' },
+          accessibilityRole: 'link',
+        } as any)
+      : undefined;
+
   return (
     <Pressable
       disabled={disabled}
+      onPress={onPress}
       onPressIn={(e) => {
         if (!disabled) animatePress(1);
         onPressIn?.(e);
@@ -80,10 +103,16 @@ export function AnimatedButton({
         onHoverOut?.(e);
       }}
       style={[
+        outerStyle,
         Platform.OS === 'web'
-          ? ({ cursor: disabled ? 'not-allowed' : 'pointer', userSelect: 'none' } as any)
+          ? ({
+              cursor: disabled ? 'not-allowed' : 'pointer',
+              userSelect: 'none',
+              textDecorationLine: 'none',
+            } as any)
           : undefined,
       ]}
+      {...webLinkProps}
       {...rest}
     >
       <Animated.View
