@@ -620,7 +620,7 @@ export default function SquadronWorkspaceScreen() {
           keyboardShouldPersistTaps="handled"
           nestedScrollEnabled
         >
-          <View style={styles.contentColumn}>
+          <View style={[styles.contentColumn, activeTab === 'events' && styles.fullWidthColumn]}>
             {activeTab === 'stream' && (
               <StreamTab
                 squadron={squadron}
@@ -885,5 +885,6 @@ const styles = StyleSheet.create({
   },
   workspaceScroll: { flex: 1 },
   workspaceContent: { padding: 18, paddingBottom: 56 },
-  contentColumn: { maxWidth: 980, width: '100%', alignSelf: 'center' },
+  contentColumn: { maxWidth: 1180, width: '100%', alignSelf: 'center' },
+  fullWidthColumn: { maxWidth: '100%' as any, width: '100%' },
 });
