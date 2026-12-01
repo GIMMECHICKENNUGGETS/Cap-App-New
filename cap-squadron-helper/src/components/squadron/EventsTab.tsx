@@ -153,6 +153,99 @@ export default function EventsTab({
     formatYmd(new Date())
   );
 
+  const eventsByDate = useMemo(() => {
+    const map = new Map<string, CalendarEvent[]>();
+    events.forEach((ev) => {
+      if (!ev.event_date) return;
+      const list = map.get(ev.event_date) || [];
+      list.push(ev);
+      map.set(ev.event_date, list);
+    });
+    return map;
+  }, [events]);
+
+  const calendarCells = useMemo(() => {
+    const { year, month } = calendarMonth;
+    const firstDayWeekday = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const cells: Array<{ key: string; day: number | null; ymd: string | null }> = [];
+
+    for (let i = 0; i < firstDayWeekday; i++) {
+      cells.push({ key: `pad-start-${i}`, day: null, ymd: null });
+    }
+    for (let day = 1; day <= daysInMonth; day++) {
+      const ymd = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(
+        2,
+        '0'
+      )}`;
+      cells.push({ key: ymd, day, ymd });
+    }
+    while (cells.length % 7 !== 0) {
+      cells.push({ key: `pad-end-${cells.length}`, day: null, ymd: null });
+    }
+
+    const weeks: Array<Array<{ key: string; day: number | null; ymd: string | null }>> =
+      [];
+    for (let i = 0; i < cells.length; i += 7) {
+      weeks.push(cells.slice(i, i + 7));
+    }
+    return weeks;
+  }, [calendarMonth]);
+
+  const monthHeading = useMemo(() => {
+    const d = new Date(calendarMonth.year, calendarMonth.month, 1);
+    return d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  }, [calendarMonth]);
+
+  const upcomingEvents = useMemo(
+    () => events.filter((ev) => ev.event_date >= todayYmd),
+    [events, todayYmd]
+  );
+
+  const weeklyMeetingDay = useMemo(() => {
+    const raw = squadron?.next_meeting_briefing?.meetingDayOfWeek;
+    if (typeof raw === 'number' && raw >= 0 && raw <= 6) return raw;
+    const legacyDate = squadron?.next_meeting_briefing?.meetingDate;
+    if (legacyDate) {
+      const parts = legacyDate.split('-');
+      if (parts.length === 3) {
+        const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+        if (!Number.isNaN(d.getTime())) return d.getDay();
+      }
+    }
+    return 2; // Default Tuesday
+  }, [squadron?.next_meeting_briefing]);
+
+  const weeklyMeetingTime = squadron?.next_meeting_briefing?.meetingTime || '18:30 – 20:30';
+  const weeklyMeetingLocation = squadron?.next_meeting_briefing?.location || '';
+
+  const getWeeklyCadetUniform = useCallback(
+    (ymd: string) => {
+      const parts = ymd.split('-');
+      const dayOfMonth = parts.length === 3 ? Number(parts[2]) : 1;
+      const weekNum = Math.min(5, Math.max(1, Math.ceil(dayOfMonth / 7)));
+      const briefing = squadron?.next_meeting_briefing;
+      const schedule = briefing?.monthlyUniformSchedule;
+      const autoApply = briefing?.autoApplySchedule !== false;
+      if (autoApply && Array.isArray(schedule)) {
+        const matched = schedule.find((e) => Number(e.week) === weekNum);
+        if (matched?.cadetUniform) return normalizeCadetUniform(matched.cadetUniform);
+      }
+      return normalizeCadetUniform(briefing?.cadetUniform);
+    },
+    [squadron?.next_meeting_briefing]
+  );
+
+  const isWeeklyMeetingDate = useCallback(
+    (ymd: string) => {
+      const parts = ymd.split('-');
+      if (parts.length !== 3) return false;
+      const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+      return !Number.isNaN(d.getTime()) && d.getDay() === weeklyMeetingDay;
+    },
+    [weeklyMeetingDay]
+  );
+
   const currentMember = safeMembers.find((m) => m.user_id === currentUserId);
   const isCadetOfficer = isCadetOfficerNameOrRank(currentMember?.full_name);
   const canCreateEvents =
@@ -1025,50 +1118,6 @@ export default function EventsTab({
     );
   };
 
-  const eventsByDate = useMemo(() => {
-    const map = new Map<string, CalendarEvent[]>();
-    events.forEach((ev) => {
-      if (!ev.event_date) return;
-      const list = map.get(ev.event_date) || [];
-      list.push(ev);
-      map.set(ev.event_date, list);
-    });
-    return map;
-  }, [events]);
-
-  const calendarCells = useMemo(() => {
-    const { year, month } = calendarMonth;
-    const firstDayWeekday = new Date(year, month, 1).getDay();
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
-    const cells: Array<{ key: string; day: number | null; ymd: string | null }> = [];
-
-    for (let i = 0; i < firstDayWeekday; i++) {
-      cells.push({ key: `pad-start-${i}`, day: null, ymd: null });
-    }
-    for (let day = 1; day <= daysInMonth; day++) {
-      const ymd = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(
-        2,
-        '0'
-      )}`;
-      cells.push({ key: ymd, day, ymd });
-    }
-    while (cells.length % 7 !== 0) {
-      cells.push({ key: `pad-end-${cells.length}`, day: null, ymd: null });
-    }
-
-    const weeks: Array<Array<{ key: string; day: number | null; ymd: string | null }>> =
-      [];
-    for (let i = 0; i < cells.length; i += 7) {
-      weeks.push(cells.slice(i, i + 7));
-    }
-    return weeks;
-  }, [calendarMonth]);
-
-  const monthHeading = useMemo(() => {
-    const d = new Date(calendarMonth.year, calendarMonth.month, 1);
-    return d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-  }, [calendarMonth]);
-
   const shiftMonth = (delta: number) => {
     setCalendarMonth((prev) => {
       const d = new Date(prev.year, prev.month + delta, 1);
@@ -1083,55 +1132,6 @@ export default function EventsTab({
   };
 
   const selectedDateEvents = eventsByDate.get(selectedCalendarDate) || [];
-  const upcomingEvents = useMemo(
-    () => events.filter((ev) => ev.event_date >= todayYmd),
-    [events, todayYmd]
-  );
-
-  const weeklyMeetingDay = useMemo(() => {
-    const raw = squadron?.next_meeting_briefing?.meetingDayOfWeek;
-    if (typeof raw === 'number' && raw >= 0 && raw <= 6) return raw;
-    const legacyDate = squadron?.next_meeting_briefing?.meetingDate;
-    if (legacyDate) {
-      const parts = legacyDate.split('-');
-      if (parts.length === 3) {
-        const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-        if (!Number.isNaN(d.getTime())) return d.getDay();
-      }
-    }
-    return 2; // Default Tuesday
-  }, [squadron?.next_meeting_briefing]);
-
-  const weeklyMeetingTime = squadron?.next_meeting_briefing?.meetingTime || '18:30 – 20:30';
-  const weeklyMeetingLocation = squadron?.next_meeting_briefing?.location || '';
-
-  const getWeeklyCadetUniform = useCallback(
-    (ymd: string) => {
-      const parts = ymd.split('-');
-      const dayOfMonth = parts.length === 3 ? Number(parts[2]) : 1;
-      const weekNum = Math.min(5, Math.max(1, Math.ceil(dayOfMonth / 7)));
-      const briefing = squadron?.next_meeting_briefing;
-      const schedule = briefing?.monthlyUniformSchedule;
-      const autoApply = briefing?.autoApplySchedule !== false;
-      if (autoApply && Array.isArray(schedule)) {
-        const matched = schedule.find((e) => Number(e.week) === weekNum);
-        if (matched?.cadetUniform) return normalizeCadetUniform(matched.cadetUniform);
-      }
-      return normalizeCadetUniform(briefing?.cadetUniform);
-    },
-    [squadron?.next_meeting_briefing]
-  );
-
-  const isWeeklyMeetingDate = useCallback(
-    (ymd: string) => {
-      const parts = ymd.split('-');
-      if (parts.length !== 3) return false;
-      const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-      return !Number.isNaN(d.getTime()) && d.getDay() === weeklyMeetingDay;
-    },
-    [weeklyMeetingDay]
-  );
-
   const selectedDateIsWeeklyMeeting = isWeeklyMeetingDate(selectedCalendarDate);
 
   const WEEKDAY_HEADERS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];

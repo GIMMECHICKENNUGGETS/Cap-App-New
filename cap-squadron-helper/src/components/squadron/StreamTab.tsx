@@ -49,11 +49,11 @@ const WEEKDAYS: Array<{ value: number; short: string; full: string }> = [
 
 const ORDINALS = ['1st', '2nd', '3rd', '4th', '5th'];
 
-export type CanonicalUniform = 'Blues' | 'OCPs' | 'PT';
-export const CADET_UNIFORM_OPTIONS: readonly CanonicalUniform[] = ['Blues', 'OCPs', 'PT'];
+export type CanonicalUniform = 'Blues' | 'OCPs' | 'PTs';
+export const CADET_UNIFORM_OPTIONS: readonly CanonicalUniform[] = ['Blues', 'OCPs', 'PTs'];
 
 /**
- * Normalizes any legacy or free-text uniform string strictly to 'Blues', 'OCPs', or 'PT'.
+ * Normalizes any legacy or free-text uniform string strictly to 'Blues', 'OCPs', or 'PTs'.
  */
 export function normalizeCadetUniform(raw?: string | null): CanonicalUniform {
   if (!raw) return 'OCPs';
@@ -62,7 +62,7 @@ export function normalizeCadetUniform(raw?: string | null): CanonicalUniform {
     return 'Blues';
   }
   if (lower.includes('pt') || lower.includes('athletic') || lower.includes('fitness')) {
-    return 'PT';
+    return 'PTs';
   }
   return 'OCPs';
 }
@@ -89,7 +89,7 @@ const DEFAULT_RECURRING_SCHEDULE: MonthlyUniformEntry[] = [
   {
     week: 4,
     label: '4th Meeting of Month',
-    cadetUniform: 'PT',
+    cadetUniform: 'PTs',
     focusTopic: 'CPFT Fitness Testing & Safety Briefing',
   },
   {
@@ -187,7 +187,7 @@ function getUniformBadgeColors(u: CanonicalUniform) {
       text: THEME.oliveDark,
     };
   }
-  if (u === 'PT') {
+  if (u === 'PTs') {
     return {
       bg: THEME.ochreLight,
       border: THEME.ochre,
