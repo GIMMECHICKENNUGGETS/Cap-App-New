@@ -70,7 +70,8 @@ export default function RosterTab({
     return safeMembers.filter(
       (m) =>
         m.full_name.toLowerCase().includes(q) ||
-        (m.email || '').toLowerCase().includes(q)
+        (m.email || '').toLowerCase().includes(q) ||
+        (m.cap_id || '').toLowerCase().includes(q)
     );
   }, [safeMembers, rosterSearch]);
 
@@ -213,6 +214,11 @@ export default function RosterTab({
                 {typeInfo.label}
               </Text>
             </View>
+            {Boolean(member.cap_id) && (
+              <View style={styles.capIdBadge}>
+                <Text style={styles.capIdBadgeText}>CAPID #{member.cap_id}</Text>
+              </View>
+            )}
             {(member.role === 'admin' ||
               member.can_manage_promotions ||
               Boolean(typeInfo.canManagePromotions)) && (
@@ -627,6 +633,20 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     color: THEME.moss,
     letterSpacing: 0.4,
+  },
+  capIdBadge: {
+    backgroundColor: THEME.bgSubtle,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 3,
+  },
+  capIdBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: THEME.textSecondary,
+    letterSpacing: 0.5,
   },
   youTag: {
     backgroundColor: THEME.ochreLight,

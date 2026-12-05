@@ -11,10 +11,13 @@ import {
   View,
 } from 'react-native';
 import { AnimatedButton } from '@/components/AnimatedButton';
+import { emitCapIdUpdated } from '@/components/CapIdRequiredModalHost';
 import {
   formatCapMemberName,
   inferCapAccountType,
+  isValidCapId,
   normalizeSquadronMemberTypes,
+  sanitizeCapIdInput,
 } from '@/lib/capFormat';
 import {
   copyJoinCode,
@@ -71,6 +74,7 @@ export default function SettingsTab({
   const [savingMemberTypes, setSavingMemberTypes] = useState(false);
 
   const [displayName, setDisplayName] = useState(currentMember?.full_name || '');
+  const [capIdField, setCapIdField] = useState(currentMember?.cap_id || '');
   const [savingName, setSavingName] = useState(false);
 
   const [inAppNotifs, setInAppNotifs] = useState(() => getInAppNotificationsEnabled());
@@ -89,7 +93,10 @@ export default function SettingsTab({
     if (currentMember?.full_name) {
       setDisplayName(currentMember.full_name);
     }
-  }, [currentMember?.full_name]);
+    if (currentMember?.cap_id) {
+      setCapIdField(currentMember.cap_id);
+    }
+  }, [currentMember?.full_name, currentMember?.cap_id]);
 
   useEffect(() => {
     return subscribeInAppNotificationSetting((enabled) => {
@@ -282,14 +289,26 @@ export default function SettingsTab({
       showAppAlert('Invalid Name', 'Display name cannot be empty.', 'error');
       return;
     }
+    const cleanCapId = sanitizeCapIdInput(capIdField);
+    if (!isValidCapId(cleanCapId)) {
+      showAppAlert(
+        'Invalid CAP ID',
+        'Please enter a valid 6-digit Civil Air Patrol ID (CAPID).',
+        'error'
+      );
+      return;
+    }
+
     const formatted = formatCapMemberName(displayName.trim());
     const inferred = inferCapAccountType(currentMember?.email, formatted);
     try {
       setSavingName(true);
       const { error: authErr } = await supabase.auth.updateUser({
-        data: { full_name: formatted },
+        data: { full_name: formatted, cap_id: cleanCapId },
       });
       if (authErr) throw authErr;
+
+      await supabase.rpc('set_my_cap_id', { _cap_id: cleanCapId });
 
       const shouldAutoPromoteType =
         (!currentMember?.account_type || currentMember.account_type === 'other') &&
@@ -298,11 +317,17 @@ export default function SettingsTab({
       await supabase.from('profiles').upsert({
         id: currentUserId,
         full_name: formatted,
+        cap_id: cleanCapId,
         ...(shouldAutoPromoteType ? { account_type: inferred } : {}),
       });
 
-      const memberPatch: { full_name: string; account_type?: string } = {
+      const memberPatch: {
+        full_name: string;
+        cap_id: string;
+        account_type?: string;
+      } = {
         full_name: formatted,
+        cap_id: cleanCapId,
       };
       if (shouldAutoPromoteType) {
         memberPatch.account_type = inferred;
@@ -315,18 +340,25 @@ export default function SettingsTab({
         .eq('user_id', currentUserId);
 
       setDisplayName(formatted);
+      setCapIdField(cleanCapId);
+      emitCapIdUpdated(currentUserId, cleanCapId);
       setMembers((prev) =>
         prev.map((m) =>
           m.user_id === currentUserId
             ? {
                 ...m,
                 full_name: formatted,
+                cap_id: cleanCapId,
                 ...(shouldAutoPromoteType ? { account_type: inferred } : {}),
               }
             : m
         )
       );
-      showAppAlert('Saved', 'Your account display name has been updated.', 'success');
+      showAppAlert(
+        'Saved',
+        `Display name and CAPID #${cleanCapId} have been updated.`,
+        'success'
+      );
     } catch (err: any) {
       showAppAlert('Error', err?.message || 'Failed to update account.', 'error');
     } finally {
@@ -746,20 +778,34 @@ export default function SettingsTab({
       )}
 
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>My Display Name &amp; Rank</Text>
+        <Text style={styles.cardTitle}>My Display Name, Rank &amp; CAP ID</Text>
         <Text style={styles.cardSubtitle}>
           Cadets format as &quot;C/2dLt First Last&quot;; senior members format as &quot;2d
-          Lt First Last&quot;.
+          Lt First Last&quot;. Your 6-digit CAP ID is used for Event Dashboard sign-in.
         </Text>
-        <View style={styles.inputGroup}>
-          <Text style={styles.inputLabel}>Display Name</Text>
-          <TextInput
-            style={styles.textInput}
-            value={displayName}
-            onChangeText={setDisplayName}
-            placeholder="e.g., C/2dLt Alexander Teterin"
-            placeholderTextColor={THEME.textMuted}
-          />
+        <View style={styles.twoColRow}>
+          <View style={[styles.inputGroup, { flex: 2 }]}>
+            <Text style={styles.inputLabel}>Display Name</Text>
+            <TextInput
+              style={styles.textInput}
+              value={displayName}
+              onChangeText={setDisplayName}
+              placeholder="e.g., C/2dLt Alexander Teterin"
+              placeholderTextColor={THEME.textMuted}
+            />
+          </View>
+          <View style={[styles.inputGroup, { flex: 1 }]}>
+            <Text style={styles.inputLabel}>6-Digit CAP ID</Text>
+            <TextInput
+              style={styles.textInput}
+              value={capIdField}
+              onChangeText={(txt) => setCapIdField(sanitizeCapIdInput(txt))}
+              keyboardType="number-pad"
+              maxLength={8}
+              placeholder="654321"
+              placeholderTextColor={THEME.textMuted}
+            />
+          </View>
         </View>
         <View style={styles.rightActionRow}>
           <AnimatedButton
@@ -772,7 +818,7 @@ export default function SettingsTab({
             {savingName ? (
               <ActivityIndicator size="small" color={THEME.textOnDark} />
             ) : (
-              <Text style={styles.primaryBtnText}>Update Display Name</Text>
+              <Text style={styles.primaryBtnText}>Save Profile &amp; CAP ID</Text>
             )}
           </AnimatedButton>
         </View>

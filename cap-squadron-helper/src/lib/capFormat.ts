@@ -342,3 +342,19 @@ export function formatCapMemberName(
 
   return finalRank ? `${finalRank} ${baseName}`.trim() : baseName;
 }
+
+/**
+ * Strips non-digits from a CAPID input string.
+ */
+export function sanitizeCapIdInput(raw?: string | null): string {
+  return (raw || '').replace(/[^0-9]/g, '').slice(0, 8);
+}
+
+/**
+ * Validates that a CAPID is 5–8 numeric digits (standard CAPIDs are 6 digits).
+ */
+export function isValidCapId(raw?: string | null): boolean {
+  const digits = sanitizeCapIdInput(raw);
+  return digits.length >= 5 && digits.length <= 8;
+}
+

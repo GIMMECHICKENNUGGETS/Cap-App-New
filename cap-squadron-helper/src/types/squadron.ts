@@ -72,6 +72,7 @@ export interface SquadronMember {
   account_type: string;
   full_name: string;
   email: string;
+  cap_id?: string | null;
   can_create_events: boolean;
   can_manage_promotions: boolean;
 }
@@ -114,6 +115,18 @@ export interface EventResponse {
   user_id: string;
   status: RsvpStatus;
   updated_at?: string;
+}
+
+export interface EventCheckIn {
+  id: string;
+  squadron_id: string;
+  calendar_event_id: string;
+  user_id?: string | null;
+  cap_id: string;
+  member_name: string;
+  checked_in_by?: string | null;
+  checked_in_at: string;
+  notes?: string | null;
 }
 
 export interface CadetProgressRecord {

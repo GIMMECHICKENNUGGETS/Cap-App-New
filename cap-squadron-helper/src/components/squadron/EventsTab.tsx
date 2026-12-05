@@ -16,11 +16,22 @@ import {
   CrossPlatformDateInput,
   CrossPlatformTimeInput,
 } from '@/components/CrossPlatformDateTimeInput';
-import { isCadetOfficerNameOrRank } from '@/lib/capFormat';
+import {
+  isCadetOfficerNameOrRank,
+  isValidCapId,
+  sanitizeCapIdInput,
+} from '@/lib/capFormat';
 import { showAppAlert } from '@/lib/notifications';
 import { supabase } from '@/lib/supabase';
 import { THEME } from '@/lib/theme';
-import { CalendarEvent, EventResponse, Squadron, SquadronMember } from '@/types/squadron';
+import {
+  CalendarEvent,
+  EventCheckIn,
+  EventResponse,
+  Squadron,
+  SquadronMember,
+} from '@/types/squadron';
+import * as Clipboard from 'expo-clipboard';
 import { normalizeCadetUniform } from './StreamTab';
 
 interface EventsTabProps {
@@ -128,6 +139,13 @@ export default function EventsTab({
 
   const [eventResponses, setEventResponses] = useState<EventResponse[]>([]);
   const [loadingResponses, setLoadingResponses] = useState(false);
+  const [eventCheckIns, setEventCheckIns] = useState<EventCheckIn[]>([]);
+  const [loadingCheckIns, setLoadingCheckIns] = useState(false);
+  const [capIdSignInInput, setCapIdSignInInput] = useState('');
+  const [walkInNameInput, setWalkInNameInput] = useState('');
+  const [signingInCapId, setSigningInCapId] = useState(false);
+  const [removingCheckInId, setRemovingCheckInId] = useState<string | null>(null);
+  const [creatingMeetingDashboard, setCreatingMeetingDashboard] = useState(false);
   const [requestingAttendance, setRequestingAttendance] = useState(false);
   const [deletingEventId, setDeletingEventId] = useState<string | null>(null);
   const [confirmDeleteEvent, setConfirmDeleteEvent] = useState<CalendarEvent | null>(null);
@@ -313,6 +331,226 @@ export default function EventsTab({
       }
     })();
   }, [activeEvent?.id, activeEvent?.attendance_event_id]);
+
+  const fetchEventCheckIns = useCallback(async (calendarEventId: string) => {
+    try {
+      setLoadingCheckIns(true);
+      const { data, error } = await supabase
+        .from('squadron_event_checkins')
+        .select('*')
+        .eq('calendar_event_id', calendarEventId)
+        .order('checked_in_at', { ascending: false });
+      if (error) throw error;
+      setEventCheckIns(Array.isArray(data) ? data : []);
+    } catch {
+      setEventCheckIns([]);
+    } finally {
+      setLoadingCheckIns(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!activeEvent?.id) {
+      setEventCheckIns([]);
+      setCapIdSignInInput('');
+      setWalkInNameInput('');
+      return;
+    }
+
+    void fetchEventCheckIns(activeEvent.id);
+
+    const channel = supabase
+      .channel(`event-checkins-${activeEvent.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'squadron_event_checkins',
+          filter: `calendar_event_id=eq.${activeEvent.id}`,
+        },
+        () => {
+          void fetchEventCheckIns(activeEvent.id);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      try {
+        void channel.unsubscribe();
+        void supabase.removeChannel(channel);
+      } catch {
+        // ignore cleanup error
+      }
+    };
+  }, [activeEvent?.id, fetchEventCheckIns]);
+
+  const matchedRosterMember = useMemo(() => {
+    const clean = sanitizeCapIdInput(capIdSignInInput);
+    if (!clean) return null;
+    return safeMembers.find((m) => sanitizeCapIdInput(m.cap_id) === clean) || null;
+  }, [capIdSignInInput, safeMembers]);
+
+  const handleSignInWithCapId = async (
+    targetEvent: CalendarEvent,
+    overrideCapId?: string,
+    overrideMember?: SquadronMember | null
+  ) => {
+    const cleanCapId = sanitizeCapIdInput(overrideCapId ?? capIdSignInInput);
+    if (!isValidCapId(cleanCapId)) {
+      showAppAlert(
+        'Invalid CAP ID',
+        'Enter a valid 6-digit Civil Air Patrol ID (CAPID) to sign in.',
+        'error'
+      );
+      return;
+    }
+
+    const rosterMatch =
+      overrideMember ||
+      safeMembers.find((m) => sanitizeCapIdInput(m.cap_id) === cleanCapId) ||
+      null;
+
+    const resolvedName =
+      rosterMatch?.full_name ||
+      walkInNameInput.trim() ||
+      `CAPID #${cleanCapId}`;
+
+    try {
+      setSigningInCapId(true);
+      const payload = {
+        squadron_id: squadronId,
+        calendar_event_id: targetEvent.id,
+        user_id: rosterMatch?.user_id || null,
+        cap_id: cleanCapId,
+        member_name: resolvedName,
+        checked_in_by: currentUserId || null,
+        checked_in_at: new Date().toISOString(),
+      };
+
+      const { data, error } = await supabase
+        .from('squadron_event_checkins')
+        .upsert(payload, { onConflict: 'calendar_event_id,cap_id' })
+        .select()
+        .single();
+      if (error) throw error;
+
+      if (data) {
+        setEventCheckIns((prev) => {
+          const rest = prev.filter((c) => c.cap_id !== data.cap_id);
+          return [data, ...rest];
+        });
+      }
+
+      if (!overrideCapId) {
+        setCapIdSignInInput('');
+        setWalkInNameInput('');
+      }
+      showAppAlert(
+        'Signed In',
+        `${resolvedName} (#${cleanCapId}) signed in to ${targetEvent.name}.`,
+        'success'
+      );
+    } catch (err: any) {
+      showAppAlert(
+        'Sign-In Failed',
+        err?.message || 'Unable to record CAP ID sign-in.',
+        'error'
+      );
+    } finally {
+      setSigningInCapId(false);
+    }
+  };
+
+  const handleRemoveCheckIn = async (checkIn: EventCheckIn) => {
+    try {
+      setRemovingCheckInId(checkIn.id);
+      const { error } = await supabase
+        .from('squadron_event_checkins')
+        .delete()
+        .eq('id', checkIn.id);
+      if (error) throw error;
+      setEventCheckIns((prev) => prev.filter((c) => c.id !== checkIn.id));
+    } catch (err: any) {
+      showAppAlert('Error', err?.message || 'Could not remove sign-in.', 'error');
+    } finally {
+      setRemovingCheckInId(null);
+    }
+  };
+
+  const handleCopySignInRoster = async (ev: CalendarEvent) => {
+    if (eventCheckIns.length === 0) {
+      showAppAlert('Empty Sign-In Log', 'No personnel have signed in yet.', 'info');
+      return;
+    }
+    const lines = [
+      `${ev.name.toUpperCase()} — CAPID SIGN-IN LOG`,
+      `Date: ${formatDisplayDate(ev.event_date)} (${ev.event_time})`,
+      `Total Signed In: ${eventCheckIns.length}`,
+      '----------------------------------------',
+      ...eventCheckIns.map((c, idx) => {
+        const ts = new Date(c.checked_in_at).toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+        return `${idx + 1}. [${c.cap_id}] ${c.member_name} — ${ts}`;
+      }),
+    ];
+    await Clipboard.setStringAsync(lines.join('\n'));
+    showAppAlert(
+      'Copied Roster',
+      `Copied ${eventCheckIns.length} CAPID sign-in records to clipboard.`,
+      'success'
+    );
+  };
+
+  const handleOpenOrCreateWeeklyMeetingDashboard = async (targetDateYmd: string) => {
+    const uod = getWeeklyCadetUniform(targetDateYmd);
+    const existingOnDate = (eventsByDate.get(targetDateYmd) || []).find((ev) =>
+      ev.name.toLowerCase().includes('weekly') ||
+      ev.name.toLowerCase().includes('meeting')
+    );
+    if (existingOnDate) {
+      setActiveEvent({ id: existingOnDate.id, name: existingOnDate.name });
+      return;
+    }
+
+    try {
+      setCreatingMeetingDashboard(true);
+      const allIds = Array.from(
+        new Set([...safeMembers.map((m) => m.user_id), currentUserId].filter(Boolean))
+      );
+      const { data, error } = await supabase
+        .from('squadron_calendar_events')
+        .insert({
+          squadron_id: squadronId,
+          created_by: currentUserId,
+          name: `Weekly Squadron Meeting (${uod})`,
+          event_date: targetDateYmd,
+          event_time: weeklyMeetingTime,
+          location: weeklyMeetingLocation || null,
+          description: `Regular weekly squadron meeting • Cadet Uniform of the Day: ${uod}`,
+          invited_user_ids: allIds,
+        })
+        .select()
+        .single();
+      if (error) throw error;
+      if (data) {
+        setEvents((prev) =>
+          [...prev, data].sort((a, b) => a.event_date.localeCompare(b.event_date))
+        );
+        setActiveEvent({ id: data.id, name: data.name });
+      }
+    } catch (err: any) {
+      showAppAlert(
+        'Unable to Open Dashboard',
+        err?.message || 'Could not initialize the weekly meeting dashboard.',
+        'error'
+      );
+    } finally {
+      setCreatingMeetingDashboard(false);
+    }
+  };
 
   const openEditModal = (ev: CalendarEvent) => {
     const parsedTime = parseEventTimeRange(ev.event_time);
@@ -869,9 +1107,23 @@ export default function EventsTab({
       Boolean(currentMember?.can_create_events);
     const canModifyEvent =
       isAdmin || isDevUser || isCadetOfficer || activeEvent.created_by === currentUserId;
+    const canManageCheckIns =
+      canModifyEvent || Boolean(currentMember?.can_create_events);
     const hasAttendance = Boolean(activeEvent.attendance_event_id);
     const rsvpMap = new Map<string, EventResponse['status']>();
     eventResponses.forEach((r) => rsvpMap.set(r.user_id, r.status));
+
+    const checkInByUserId = new Map<string, EventCheckIn>();
+    const checkInByCapId = new Map<string, EventCheckIn>();
+    eventCheckIns.forEach((ci) => {
+      if (ci.user_id) checkInByUserId.set(ci.user_id, ci);
+      if (ci.cap_id) checkInByCapId.set(sanitizeCapIdInput(ci.cap_id), ci);
+    });
+
+    const myCapId = sanitizeCapIdInput(currentMember?.cap_id);
+    const myCheckIn =
+      checkInByUserId.get(currentUserId) ||
+      (myCapId ? checkInByCapId.get(myCapId) : undefined);
 
     return (
       <View style={styles.container}>
@@ -913,6 +1165,14 @@ export default function EventsTab({
 
         <View style={[styles.dashboardHeroCard, isNarrow && { padding: 14 }]}>
           <View style={styles.badgeRow}>
+            <View style={styles.dashboardModeBadge}>
+              <Text style={styles.dashboardModeBadgeText}>EVENT DASHBOARD</Text>
+            </View>
+            <View style={styles.signedInSummaryPill}>
+              <Text style={styles.signedInSummaryPillText}>
+                ✓ {eventCheckIns.length} Signed In
+              </Text>
+            </View>
             <View
               style={[
                 styles.statusPill,
@@ -944,8 +1204,28 @@ export default function EventsTab({
               <Text style={styles.descriptionText}>{activeEvent.description}</Text>
             </View>
           )}
-          {(hasAttendance || canRequestAttendance) && (
+          {(hasAttendance || canRequestAttendance || Boolean(myCapId)) && (
             <View style={styles.dashboardActionStrip}>
+              {Boolean(myCapId) && !myCheckIn && (
+                <AnimatedButton
+                  disabled={signingInCapId}
+                  onPress={() =>
+                    handleSignInWithCapId(activeEvent, myCapId, currentMember)
+                  }
+                  style={styles.selfCheckInBtn}
+                >
+                  <Text style={styles.selfCheckInBtnText}>
+                    ✓ Sign Myself In (CAPID #{myCapId})
+                  </Text>
+                </AnimatedButton>
+              )}
+              {Boolean(myCheckIn) && (
+                <View style={styles.alreadySignedInPill}>
+                  <Text style={styles.alreadySignedInPillText}>
+                    ✓ Signed In (#{myCheckIn?.cap_id})
+                  </Text>
+                </View>
+              )}
               {hasAttendance ? (
                 <AnimatedButton
                   elevated
@@ -985,6 +1265,140 @@ export default function EventsTab({
           )}
         </View>
 
+        {/* CAP ID Event Sign-In Kiosk & Live Attendance Log */}
+        <View style={[styles.kioskCard, isNarrow && { padding: 14 }]}>
+          <View style={styles.kioskHeaderRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.kioskOverline}>CAPID SIGN-IN DESK</Text>
+              <Text style={styles.kioskTitle}>
+                Sign Personnel In With CAP ID ({eventCheckIns.length}/
+                {Math.max(invitedIds.length, eventCheckIns.length)})
+              </Text>
+              <Text style={styles.kioskSubtitle}>
+                {canManageCheckIns
+                  ? 'Type or scan any member’s 6-digit CAP ID and press Enter to check them into this event.'
+                  : 'Enter your 6-digit CAP ID to sign in for this event.'}
+              </Text>
+            </View>
+            <AnimatedButton
+              onPress={() => handleCopySignInRoster(activeEvent)}
+              style={styles.exportRosterBtn}
+            >
+              <Text style={styles.exportRosterBtnText}>Copy Sign-In Log</Text>
+            </AnimatedButton>
+          </View>
+
+          <View style={styles.kioskInputRow}>
+            <View style={{ flex: 1, minWidth: 190 }}>
+              <TextInput
+                style={styles.kioskCapIdInput}
+                value={capIdSignInInput}
+                onChangeText={(txt) => setCapIdSignInInput(sanitizeCapIdInput(txt))}
+                placeholder="Enter 6-digit CAP ID (e.g. 654321)"
+                placeholderTextColor={THEME.textMuted}
+                keyboardType="number-pad"
+                maxLength={8}
+                onSubmitEditing={() => handleSignInWithCapId(activeEvent)}
+              />
+            </View>
+            {canManageCheckIns &&
+              isValidCapId(capIdSignInInput) &&
+              !matchedRosterMember && (
+                <View style={{ flex: 1, minWidth: 190 }}>
+                  <TextInput
+                    style={styles.kioskWalkInInput}
+                    value={walkInNameInput}
+                    onChangeText={setWalkInNameInput}
+                    placeholder="Visitor / Walk-in Name & Rank (optional)"
+                    placeholderTextColor={THEME.textMuted}
+                    onSubmitEditing={() => handleSignInWithCapId(activeEvent)}
+                  />
+                </View>
+              )}
+            <AnimatedButton
+              disabled={signingInCapId || !isValidCapId(capIdSignInInput)}
+              onPress={() => handleSignInWithCapId(activeEvent)}
+              style={styles.kioskSubmitBtn}
+            >
+              {signingInCapId ? (
+                <ActivityIndicator size="small" color={THEME.textOnDark} />
+              ) : (
+                <Text style={styles.kioskSubmitBtnText}>Sign In →</Text>
+              )}
+            </AnimatedButton>
+          </View>
+
+          {capIdSignInInput.length > 0 && (
+            <View
+              style={[
+                styles.matchPreviewBar,
+                matchedRosterMember
+                  ? styles.matchPreviewFound
+                  : styles.matchPreviewExternal,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.matchPreviewText,
+                  matchedRosterMember
+                    ? styles.matchPreviewTextFound
+                    : styles.matchPreviewTextExternal,
+                ]}
+              >
+                {matchedRosterMember
+                  ? `✓ Matched Squadron Member: ${matchedRosterMember.full_name} (CAPID #${matchedRosterMember.cap_id})`
+                  : isValidCapId(capIdSignInInput)
+                  ? `CAPID #${capIdSignInInput} is not linked to a squadron profile yet — will sign in as visitor / walk-in.`
+                  : 'Keep typing 6-digit CAP ID...'}
+              </Text>
+            </View>
+          )}
+
+          {loadingCheckIns ? (
+            <View style={{ paddingVertical: 14, alignItems: 'center' }}>
+              <ActivityIndicator size="small" color={THEME.olive} />
+            </View>
+          ) : eventCheckIns.length > 0 ? (
+            <View style={styles.checkInLogSection}>
+              <Text style={styles.checkInLogHeading}>
+                SIGNED-IN ROSTER ({eventCheckIns.length})
+              </Text>
+              {eventCheckIns.map((ci) => {
+                const canRemoveThis =
+                  canManageCheckIns || ci.user_id === currentUserId;
+                const timeFormatted = new Date(ci.checked_in_at).toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                });
+                return (
+                  <View key={ci.id} style={styles.checkInRow}>
+                    <View style={styles.checkInCapIdTag}>
+                      <Text style={styles.checkInCapIdTagText}>#{ci.cap_id}</Text>
+                    </View>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={styles.checkInMemberName} numberOfLines={1}>
+                        {ci.member_name}
+                      </Text>
+                      <Text style={styles.checkInTimeMeta}>
+                        Signed in at {timeFormatted}
+                      </Text>
+                    </View>
+                    {canRemoveThis && (
+                      <AnimatedButton
+                        disabled={removingCheckInId === ci.id}
+                        onPress={() => handleRemoveCheckIn(ci)}
+                        style={styles.undoCheckInBtn}
+                      >
+                        <Text style={styles.undoCheckInBtnText}>Undo</Text>
+                      </AnimatedButton>
+                    )}
+                  </View>
+                );
+              })}
+            </View>
+          ) : null}
+        </View>
+
         <View style={[styles.dashboardSectionCard, isNarrow && { padding: 14 }]}>
           <View style={styles.sectionHeaderRow}>
             <Text style={styles.sectionHeading}>
@@ -1000,47 +1414,86 @@ export default function EventsTab({
             invitedIds.map((uid) => {
               const member = safeMembers.find((m) => m.user_id === uid);
               const rsvp = rsvpMap.get(uid);
+              const memberCapId = sanitizeCapIdInput(member?.cap_id);
+              const checkedInRecord =
+                checkInByUserId.get(uid) ||
+                (memberCapId ? checkInByCapId.get(memberCapId) : undefined);
+
               return (
                 <View key={uid} style={styles.personRow}>
                   <View style={styles.personInfo}>
-                    <Text style={styles.personName} numberOfLines={2}>
-                      {member ? member.full_name : 'Squadron Member'}
-                    </Text>
+                    <View style={styles.personNameLine}>
+                      <Text style={styles.personName} numberOfLines={2}>
+                        {member ? member.full_name : 'Squadron Member'}
+                      </Text>
+                      {Boolean(memberCapId) ? (
+                        <View style={styles.personCapIdBadge}>
+                          <Text style={styles.personCapIdBadgeText}>
+                            CAPID #{memberCapId}
+                          </Text>
+                        </View>
+                      ) : (
+                        <View style={styles.personNoCapIdBadge}>
+                          <Text style={styles.personNoCapIdBadgeText}>No CAPID</Text>
+                        </View>
+                      )}
+                    </View>
                     {Boolean(member?.email) && (
                       <Text style={styles.personEmail} numberOfLines={1}>
                         {member?.email}
                       </Text>
                     )}
                   </View>
-                  {hasAttendance && (
-                    <View
-                      style={[
-                        styles.rsvpBadge,
-                        rsvp === 'yes' && styles.rsvpYes,
-                        rsvp === 'no' && styles.rsvpNo,
-                        rsvp === 'maybe' && styles.rsvpMaybe,
-                        (!rsvp || rsvp === 'na') && styles.rsvpNa,
-                      ]}
-                    >
-                      <Text
+
+                  <View style={styles.personRightBadges}>
+                    {checkedInRecord ? (
+                      <View style={styles.checkedInPill}>
+                        <Text style={styles.checkedInPillText}>✓ Signed In</Text>
+                      </View>
+                    ) : canManageCheckIns && Boolean(memberCapId) ? (
+                      <AnimatedButton
+                        disabled={signingInCapId}
+                        onPress={() =>
+                          handleSignInWithCapId(activeEvent, memberCapId, member)
+                        }
+                        style={styles.quickSignInMemberBtn}
+                      >
+                        <Text style={styles.quickSignInMemberBtnText}>
+                          Sign In #{memberCapId}
+                        </Text>
+                      </AnimatedButton>
+                    ) : null}
+
+                    {hasAttendance && (
+                      <View
                         style={[
-                          styles.rsvpBadgeText,
-                          rsvp === 'yes' && styles.rsvpYesText,
-                          rsvp === 'no' && styles.rsvpNoText,
-                          rsvp === 'maybe' && styles.rsvpMaybeText,
-                          (!rsvp || rsvp === 'na') && styles.rsvpNaText,
+                          styles.rsvpBadge,
+                          rsvp === 'yes' && styles.rsvpYes,
+                          rsvp === 'no' && styles.rsvpNo,
+                          rsvp === 'maybe' && styles.rsvpMaybe,
+                          (!rsvp || rsvp === 'na') && styles.rsvpNa,
                         ]}
                       >
-                        {rsvp === 'yes'
-                          ? 'Yes'
-                          : rsvp === 'no'
-                            ? 'No'
-                            : rsvp === 'maybe'
-                              ? 'Maybe'
-                              : 'Awaiting'}
-                      </Text>
-                    </View>
-                  )}
+                        <Text
+                          style={[
+                            styles.rsvpBadgeText,
+                            rsvp === 'yes' && styles.rsvpYesText,
+                            rsvp === 'no' && styles.rsvpNoText,
+                            rsvp === 'maybe' && styles.rsvpMaybeText,
+                            (!rsvp || rsvp === 'na') && styles.rsvpNaText,
+                          ]}
+                        >
+                          {rsvp === 'yes'
+                            ? 'Yes'
+                            : rsvp === 'no'
+                              ? 'No'
+                              : rsvp === 'maybe'
+                                ? 'Maybe'
+                                : 'Awaiting'}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
                 </View>
               );
             })
@@ -1090,7 +1543,7 @@ export default function EventsTab({
               <Text style={styles.eventCardLocation}>Location: {ev.location}</Text>
             )}
           </View>
-          <Text style={styles.openDashboardChevron}>Details →</Text>
+          <Text style={styles.openDashboardChevron}>Event Dashboard →</Text>
         </View>
         <View style={styles.eventCardFooter}>
           <View style={styles.peopleCountPill}>
@@ -1411,25 +1864,51 @@ export default function EventsTab({
 
             {selectedDateIsWeeklyMeeting && (
               <View style={styles.weeklyMeetingSummaryCard}>
-                <View style={styles.weeklyMeetingBadgeRow}>
-                  <View style={styles.weeklyMeetingTag}>
-                    <Text style={styles.weeklyMeetingTagText}>
-                      WEEKLY SQUADRON MEETING
+                <View style={styles.weeklyMeetingTopSplit}>
+                  <View style={{ flex: 1 }}>
+                    <View style={styles.weeklyMeetingBadgeRow}>
+                      <View style={styles.weeklyMeetingTag}>
+                        <Text style={styles.weeklyMeetingTagText}>
+                          WEEKLY SQUADRON MEETING
+                        </Text>
+                      </View>
+                      <View style={styles.weeklyUodTag}>
+                        <Text style={styles.weeklyUodTagText}>
+                          Cadet UOD: {getWeeklyCadetUniform(selectedCalendarDate)}
+                        </Text>
+                      </View>
+                    </View>
+                    <Text style={styles.weeklyMeetingCardTitle}>
+                      Regular Weekly Meeting ({WEEKDAY_HEADERS[weeklyMeetingDay]}s)
+                    </Text>
+                    <Text style={styles.weeklyMeetingCardMeta}>
+                      {weeklyMeetingTime}
+                      {weeklyMeetingLocation ? ` • ${weeklyMeetingLocation}` : ''}
                     </Text>
                   </View>
-                  <View style={styles.weeklyUodTag}>
-                    <Text style={styles.weeklyUodTagText}>
-                      Cadet UOD: {getWeeklyCadetUniform(selectedCalendarDate)}
-                    </Text>
-                  </View>
+                  {(canCreateEvents ||
+                    (eventsByDate.get(selectedCalendarDate) || []).some(
+                      (ev) =>
+                        ev.name.toLowerCase().includes('weekly') ||
+                        ev.name.toLowerCase().includes('meeting')
+                    )) && (
+                    <AnimatedButton
+                      disabled={creatingMeetingDashboard}
+                      onPress={() =>
+                        handleOpenOrCreateWeeklyMeetingDashboard(selectedCalendarDate)
+                      }
+                      style={styles.openMeetingDashboardBtn}
+                    >
+                      {creatingMeetingDashboard ? (
+                        <ActivityIndicator size="small" color={THEME.textOnDark} />
+                      ) : (
+                        <Text style={styles.openMeetingDashboardBtnText}>
+                          Open Sign-In Dashboard →
+                        </Text>
+                      )}
+                    </AnimatedButton>
+                  )}
                 </View>
-                <Text style={styles.weeklyMeetingCardTitle}>
-                  Regular Weekly Meeting ({WEEKDAY_HEADERS[weeklyMeetingDay]}s)
-                </Text>
-                <Text style={styles.weeklyMeetingCardMeta}>
-                  {weeklyMeetingTime}
-                  {weeklyMeetingLocation ? ` • ${weeklyMeetingLocation}` : ''}
-                </Text>
               </View>
             )}
 
@@ -1787,6 +2266,26 @@ const styles = StyleSheet.create({
     padding: 14,
     marginBottom: 12,
   },
+  weeklyMeetingTopSplit: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 12,
+  },
+  openMeetingDashboardBtn: {
+    backgroundColor: THEME.olive,
+    borderWidth: 1,
+    borderColor: '#3B82F6',
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 3,
+  },
+  openMeetingDashboardBtnText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: THEME.textOnDark,
+  },
   weeklyMeetingBadgeRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -1976,7 +2475,300 @@ const styles = StyleSheet.create({
     shadowOpacity: 1,
     shadowRadius: 0,
   },
-  badgeRow: { flexDirection: 'row', flexWrap: 'wrap', marginBottom: 10 },
+  badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 },
+  dashboardModeBadge: {
+    backgroundColor: THEME.oliveLight,
+    borderWidth: 1,
+    borderColor: THEME.olive,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 3,
+  },
+  dashboardModeBadgeText: {
+    fontSize: 10,
+    fontWeight: '900',
+    color: THEME.oliveDark,
+    letterSpacing: 0.6,
+  },
+  signedInSummaryPill: {
+    backgroundColor: THEME.mossLight,
+    borderWidth: 1,
+    borderColor: THEME.moss,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 3,
+  },
+  signedInSummaryPillText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#6EE7B7',
+  },
+  selfCheckInBtn: {
+    backgroundColor: THEME.moss,
+    borderWidth: 1,
+    borderColor: '#34D399',
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 4,
+  },
+  selfCheckInBtnText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: THEME.textOnDark,
+  },
+  alreadySignedInPill: {
+    backgroundColor: THEME.mossLight,
+    borderWidth: 1,
+    borderColor: THEME.moss,
+    paddingVertical: 9,
+    paddingHorizontal: 13,
+    borderRadius: 4,
+    justifyContent: 'center',
+  },
+  alreadySignedInPillText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#6EE7B7',
+  },
+  kioskCard: {
+    backgroundColor: THEME.surface,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    borderRadius: 4,
+    padding: 16,
+    marginBottom: 14,
+  },
+  kioskHeaderRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: 10,
+    marginBottom: 12,
+  },
+  kioskOverline: {
+    fontSize: 10,
+    fontWeight: '900',
+    color: THEME.ochreDark,
+    letterSpacing: 0.8,
+  },
+  kioskTitle: {
+    fontSize: 16,
+    fontWeight: '900',
+    color: THEME.ink,
+    marginTop: 2,
+  },
+  kioskSubtitle: {
+    fontSize: 12,
+    color: THEME.textSecondary,
+    marginTop: 3,
+    lineHeight: 18,
+  },
+  exportRosterBtn: {
+    backgroundColor: THEME.surfaceMuted,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 3,
+  },
+  exportRosterBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: THEME.ink,
+  },
+  kioskInputRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+  },
+  kioskCapIdInput: {
+    backgroundColor: THEME.bgSubtle,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    borderRadius: 3,
+    paddingHorizontal: 13,
+    paddingVertical: 10,
+    fontSize: 16,
+    fontWeight: '800',
+    letterSpacing: 1.5,
+    color: THEME.ink,
+  },
+  kioskWalkInInput: {
+    backgroundColor: THEME.bgSubtle,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    borderRadius: 3,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    fontWeight: '600',
+    color: THEME.ink,
+  },
+  kioskSubmitBtn: {
+    backgroundColor: THEME.olive,
+    borderWidth: 1,
+    borderColor: '#3B82F6',
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+    borderRadius: 3,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  kioskSubmitBtnText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: THEME.textOnDark,
+  },
+  matchPreviewBar: {
+    marginTop: 10,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    borderRadius: 3,
+    borderWidth: 1,
+  },
+  matchPreviewFound: {
+    backgroundColor: THEME.mossLight,
+    borderColor: THEME.moss,
+  },
+  matchPreviewExternal: {
+    backgroundColor: THEME.ochreLight,
+    borderColor: THEME.ochre,
+  },
+  matchPreviewText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  matchPreviewTextFound: {
+    color: '#6EE7B7',
+  },
+  matchPreviewTextExternal: {
+    color: THEME.ochreDark,
+  },
+  checkInLogSection: {
+    marginTop: 14,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: THEME.borderMuted,
+  },
+  checkInLogHeading: {
+    fontSize: 11,
+    fontWeight: '900',
+    color: THEME.textSecondary,
+    letterSpacing: 0.7,
+    marginBottom: 8,
+  },
+  checkInRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 8,
+    borderTopWidth: 1,
+    borderTopColor: THEME.borderMuted,
+  },
+  checkInCapIdTag: {
+    backgroundColor: THEME.oliveLight,
+    borderWidth: 1,
+    borderColor: THEME.olive,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 3,
+  },
+  checkInCapIdTagText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: THEME.oliveDark,
+    letterSpacing: 0.5,
+  },
+  checkInMemberName: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: THEME.ink,
+  },
+  checkInTimeMeta: {
+    fontSize: 11,
+    color: THEME.textMuted,
+    marginTop: 1,
+  },
+  undoCheckInBtn: {
+    backgroundColor: THEME.surfaceMuted,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 3,
+  },
+  undoCheckInBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: THEME.textSecondary,
+  },
+  personNameLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  personCapIdBadge: {
+    backgroundColor: THEME.bgSubtle,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 3,
+  },
+  personCapIdBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: THEME.textSecondary,
+    letterSpacing: 0.4,
+  },
+  personNoCapIdBadge: {
+    backgroundColor: THEME.surfaceMuted,
+    borderWidth: 1,
+    borderColor: THEME.borderMuted,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 3,
+  },
+  personNoCapIdBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: THEME.textMuted,
+  },
+  personRightBadges: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  checkedInPill: {
+    backgroundColor: THEME.mossLight,
+    borderWidth: 1,
+    borderColor: THEME.moss,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 3,
+  },
+  checkedInPillText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#6EE7B7',
+  },
+  quickSignInMemberBtn: {
+    backgroundColor: THEME.oliveLight,
+    borderWidth: 1,
+    borderColor: THEME.olive,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 3,
+  },
+  quickSignInMemberBtnText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: THEME.oliveDark,
+  },
   dashboardTitle: { fontSize: 21, fontWeight: '900', color: THEME.ink },
   dashboardMeta: { fontSize: 14, fontWeight: '700', color: THEME.oliveDark, marginTop: 6 },
   dashboardMetaSub: { fontSize: 14, fontWeight: '700', color: THEME.ink, marginTop: 3 },

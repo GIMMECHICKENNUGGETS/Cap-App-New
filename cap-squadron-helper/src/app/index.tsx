@@ -18,9 +18,15 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AnimatedButton } from '@/components/AnimatedButton';
 import { CapEmblemLogo } from '@/components/CapEmblemLogo';
 import {
+  readPendingCapId,
+  writePendingCapId,
+} from '@/components/CapIdRequiredModalHost';
+import {
   DEFAULT_MEMBER_TYPES,
   formatCapMemberName,
   inferCapAccountType,
+  isValidCapId,
+  sanitizeCapIdInput,
 } from '@/lib/capFormat';
 import { copyJoinCode, showAppAlert } from '@/lib/notifications';
 import { supabase } from '@/lib/supabase';
@@ -46,6 +52,12 @@ export default function HomeScreen() {
   const [user, setUser] = useState<User | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authMode, setAuthMode] = useState<'signin' | 'register'>('signin');
+  const [signupCapId, setSignupCapId] = useState('');
+  const [signupFullName, setSignupFullName] = useState('');
+  const [authEmailInput, setAuthEmailInput] = useState('');
+  const [authPasswordInput, setAuthPasswordInput] = useState('');
+  const [authSuccessNotice, setAuthSuccessNotice] = useState<string | null>(null);
 
   const [squadrons, setSquadrons] = useState<Squadron[]>([]);
   const [loadingSquadrons, setLoadingSquadrons] = useState(false);
@@ -79,9 +91,21 @@ export default function HomeScreen() {
 
       const { data: existingProfile } = await supabase
         .from('profiles')
-        .select('account_type, full_name, rank')
+        .select('account_type, full_name, rank, cap_id')
         .eq('id', u.id)
         .maybeSingle();
+
+      const pendingCapId = readPendingCapId();
+      const metaCapId = sanitizeCapIdInput(u.user_metadata?.cap_id);
+      const resolvedCapId =
+        sanitizeCapIdInput(existingProfile?.cap_id) ||
+        (isValidCapId(pendingCapId) ? pendingCapId : '') ||
+        (isValidCapId(metaCapId) ? metaCapId : '') ||
+        null;
+
+      if (resolvedCapId && pendingCapId) {
+        writePendingCapId('');
+      }
 
       const resolvedAccountType =
         existingProfile?.account_type && existingProfile.account_type !== 'other'
@@ -97,8 +121,17 @@ export default function HomeScreen() {
         email: u.email,
         full_name: existingProfile?.full_name || formatted,
         account_type: isDevAccessUser(u) ? 'senior' : resolvedAccountType,
+        ...(resolvedCapId ? { cap_id: resolvedCapId } : {}),
         last_logged_in: new Date().toISOString(),
       });
+
+      if (resolvedCapId) {
+        await supabase
+          .from('squadron_members')
+          .update({ cap_id: resolvedCapId })
+          .eq('user_id', u.id)
+          .is('cap_id', null);
+      }
     } catch {
       // ignore non-fatal profile upsert error
     }
@@ -321,6 +354,20 @@ export default function HomeScreen() {
   const handleGoogleSignIn = async () => {
     try {
       setAuthError(null);
+      setAuthSuccessNotice(null);
+
+      const cleanSignupCapId = sanitizeCapIdInput(signupCapId);
+      if (authMode === 'register' && !isValidCapId(cleanSignupCapId)) {
+        setAuthError(
+          'Please enter your 6-digit CAP ID above before creating your account.'
+        );
+        return;
+      }
+
+      if (isValidCapId(cleanSignupCapId)) {
+        writePendingCapId(cleanSignupCapId);
+      }
+
       setSigningIn(true);
 
       if (Platform.OS === 'web') {
@@ -392,6 +439,82 @@ export default function HomeScreen() {
     }
   };
 
+  const handleEmailAuth = async () => {
+    const cleanEmail = authEmailInput.trim().toLowerCase();
+    const cleanPassword = authPasswordInput;
+    const cleanCapId = sanitizeCapIdInput(signupCapId);
+    const cleanName = signupFullName.trim();
+
+    setAuthError(null);
+    setAuthSuccessNotice(null);
+
+    if (!cleanEmail || !cleanPassword) {
+      setAuthError('Enter both your email address and password.');
+      return;
+    }
+
+    if (authMode === 'register') {
+      if (!isValidCapId(cleanCapId)) {
+        setAuthError('Please enter your 6-digit CAP ID to create a new account.');
+        return;
+      }
+      if (!cleanName) {
+        setAuthError('Please enter your Rank & Full Name (e.g., C/Amn Jane Doe).');
+        return;
+      }
+      if (cleanPassword.length < 6) {
+        setAuthError('Password must be at least 6 characters.');
+        return;
+      }
+    }
+
+    try {
+      setSigningIn(true);
+      if (authMode === 'register') {
+        writePendingCapId(cleanCapId);
+        const formattedName = formatCapMemberName(cleanName);
+        const { data, error } = await supabase.auth.signUp({
+          email: cleanEmail,
+          password: cleanPassword,
+          options: {
+            emailRedirectTo:
+              Platform.OS === 'web' && typeof window !== 'undefined'
+                ? window.location.origin
+                : undefined,
+            data: {
+              full_name: formattedName,
+              cap_id: cleanCapId,
+            },
+          },
+        });
+        if (error) throw error;
+
+        if (data?.session?.user) {
+          setUser(data.session.user);
+          await syncProfile(data.session.user);
+        } else {
+          setAuthSuccessNotice(
+            `Account created with CAPID #${cleanCapId}! Check ${cleanEmail} to confirm your email, then sign in.`
+          );
+          setAuthMode('signin');
+        }
+      } else {
+        const { data, error } = await supabase.auth.signInWithPassword({
+          email: cleanEmail,
+          password: cleanPassword,
+        });
+        if (error) throw error;
+        if (data?.user) {
+          setUser(data.user);
+        }
+      }
+    } catch (err: any) {
+      setAuthError(err?.message || 'Authentication failed.');
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
   const handleCopyCardCode = async (e: any, code: string) => {
     if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
     await copyJoinCode(code);
@@ -448,13 +571,13 @@ export default function HomeScreen() {
 
       const { data: prof } = await supabase
         .from('profiles')
-        .select('account_type, full_name, rank')
+        .select('account_type, full_name, rank, cap_id')
         .eq('id', user.id)
         .maybeSingle();
 
       const { data: existingMembership } = await supabase
         .from('squadron_members')
-        .select('account_type, role')
+        .select('account_type, role, cap_id')
         .eq('squadron_id', found.id)
         .eq('user_id', user.id)
         .maybeSingle();
@@ -470,6 +593,12 @@ export default function HomeScreen() {
                 prof?.rank || rawRank
               ));
 
+      const resolvedCapId =
+        existingMembership?.cap_id ||
+        prof?.cap_id ||
+        sanitizeCapIdInput(user.user_metadata?.cap_id) ||
+        null;
+
       const { error: upsertErr } = await supabase.from('squadron_members').upsert(
         {
           squadron_id: found.id,
@@ -480,6 +609,7 @@ export default function HomeScreen() {
           account_type: detectedType,
           full_name: prof?.full_name || formattedName,
           email: user.email,
+          ...(resolvedCapId ? { cap_id: resolvedCapId } : {}),
         },
         { onConflict: 'squadron_id,user_id' }
       );
@@ -554,6 +684,15 @@ export default function HomeScreen() {
         ? 'senior'
         : inferCapAccountType(user.email, adminName, rawAdminRank);
 
+      const { data: adminProf } = await supabase
+        .from('profiles')
+        .select('cap_id')
+        .eq('id', user.id)
+        .maybeSingle();
+
+      const adminCapId =
+        adminProf?.cap_id || sanitizeCapIdInput(user.user_metadata?.cap_id) || null;
+
       const { error: memberErr } = await supabase.from('squadron_members').insert({
         squadron_id: created.id,
         user_id: user.id,
@@ -562,6 +701,7 @@ export default function HomeScreen() {
         can_create_events: true,
         full_name: adminName,
         email: user.email,
+        ...(adminCapId ? { cap_id: adminCapId } : {}),
       });
       if (memberErr) throw memberErr;
 
@@ -605,36 +745,95 @@ export default function HomeScreen() {
                 </View>
               </View>
 
-              <View style={styles.authCardInner}>
-                <Text style={styles.authSubtitle}>
-                  One straightforward place for your squadron&apos;s announcements, weekly
-                  meeting RSVPs, roster, and chain of command.
-                </Text>
+              <View style={styles.authModeStrip}>
+                <AnimatedButton
+                  outerStyle={{ flex: 1 }}
+                  onPress={() => {
+                    setAuthMode('signin');
+                    setAuthError(null);
+                  }}
+                  style={[
+                    styles.authModeTab,
+                    authMode === 'signin' && styles.authModeTabActive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.authModeTabText,
+                      authMode === 'signin' && styles.authModeTabTextActive,
+                    ]}
+                  >
+                    Sign In
+                  </Text>
+                </AnimatedButton>
+                <AnimatedButton
+                  outerStyle={{ flex: 1 }}
+                  onPress={() => {
+                    setAuthMode('register');
+                    setAuthError(null);
+                  }}
+                  style={[
+                    styles.authModeTab,
+                    authMode === 'register' && styles.authModeTabActive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.authModeTabText,
+                      authMode === 'register' && styles.authModeTabTextActive,
+                    ]}
+                  >
+                    Create Account
+                  </Text>
+                </AnimatedButton>
+              </View>
 
-                <View style={styles.featureCheckList}>
-                  <View style={styles.featureCheckRow}>
-                    <View style={[styles.featureDot, { backgroundColor: THEME.olive }]} />
-                    <Text style={styles.featureCheckText}>
-                      Live unit stream &amp; copyable 6-letter join codes
-                    </Text>
+              <View style={styles.authCardInner}>
+                {authMode === 'signin' ? (
+                  <Text style={styles.authSubtitle}>
+                    Sign in to access your squadron&apos;s announcements, weekly meeting
+                    schedule, CAPID event check-in dashboard, and chain of command.
+                  </Text>
+                ) : (
+                  <Text style={styles.authSubtitle}>
+                    Enter your 6-digit Civil Air Patrol ID (CAPID) to create your account
+                    with Google or Email.
+                  </Text>
+                )}
+
+                {Boolean(authSuccessNotice) && (
+                  <View style={styles.authSuccessBox}>
+                    <Text style={styles.authSuccessText}>{authSuccessNotice}</Text>
                   </View>
-                  <View style={styles.featureCheckRow}>
-                    <View style={[styles.featureDot, { backgroundColor: THEME.ochre }]} />
-                    <Text style={styles.featureCheckText}>
-                      Private event invites &amp; one-click attendance RSVPs
-                    </Text>
-                  </View>
-                  <View style={styles.featureCheckRow}>
-                    <View style={[styles.featureDot, { backgroundColor: THEME.slate }]} />
-                    <Text style={styles.featureCheckText}>
-                      Interactive cadet &amp; senior chain-of-command board
-                    </Text>
-                  </View>
-                </View>
+                )}
 
                 {Boolean(authError) && (
                   <View style={styles.authErrorBox}>
                     <Text style={styles.authErrorText}>{authError}</Text>
+                  </View>
+                )}
+
+                {authMode === 'register' && (
+                  <View style={styles.signupCapIdBox}>
+                    <Text style={styles.inputLabel}>
+                      6-DIGIT CAP ID (REQUIRED FOR NEW ACCOUNTS)
+                    </Text>
+                    <TextInput
+                      style={[styles.input, styles.signupCapIdInput]}
+                      value={signupCapId}
+                      onChangeText={(txt) => {
+                        setSignupCapId(sanitizeCapIdInput(txt));
+                        if (authError) setAuthError(null);
+                      }}
+                      placeholder="e.g. 654321"
+                      placeholderTextColor={THEME.textMuted}
+                      keyboardType="number-pad"
+                      maxLength={8}
+                    />
+                    <Text style={styles.capIdHintText}>
+                      Used to sign you into squadron meetings and events on the Event
+                      Dashboard.
+                    </Text>
                   </View>
                 )}
 
@@ -652,8 +851,71 @@ export default function HomeScreen() {
                       <View style={styles.googleIconSquare}>
                         <Text style={styles.googleGText}>G</Text>
                       </View>
-                      <Text style={styles.googleBtnText}>Sign in with Google</Text>
+                      <Text style={styles.googleBtnText}>
+                        {authMode === 'register'
+                          ? 'Continue with Google'
+                          : 'Sign in with Google'}
+                      </Text>
                     </View>
+                  )}
+                </AnimatedButton>
+
+                <View style={styles.orDividerRow}>
+                  <View style={styles.orDividerLine} />
+                  <Text style={styles.orDividerText}>OR EMAIL &amp; PASSWORD</Text>
+                  <View style={styles.orDividerLine} />
+                </View>
+
+                {authMode === 'register' && (
+                  <View style={styles.inputGroup}>
+                    <Text style={styles.inputLabel}>Rank &amp; Full Name</Text>
+                    <TextInput
+                      style={styles.input}
+                      value={signupFullName}
+                      onChangeText={setSignupFullName}
+                      placeholder="e.g., C/Amn Jane Doe or Capt John Smith"
+                      placeholderTextColor={THEME.textMuted}
+                    />
+                  </View>
+                )}
+
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>Email Address</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={authEmailInput}
+                    onChangeText={setAuthEmailInput}
+                    autoCapitalize="none"
+                    keyboardType="email-address"
+                    placeholder="member@cap.gov"
+                    placeholderTextColor={THEME.textMuted}
+                  />
+                </View>
+
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>Password</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={authPasswordInput}
+                    onChangeText={setAuthPasswordInput}
+                    secureTextEntry
+                    placeholder="••••••••"
+                    placeholderTextColor={THEME.textMuted}
+                    onSubmitEditing={handleEmailAuth}
+                  />
+                </View>
+
+                <AnimatedButton
+                  onPress={handleEmailAuth}
+                  disabled={signingIn}
+                  style={styles.emailSubmitBtn}
+                >
+                  {signingIn ? (
+                    <ActivityIndicator size="small" color={THEME.ink} />
+                  ) : (
+                    <Text style={styles.emailSubmitBtnText}>
+                      {authMode === 'register' ? 'Create CAP Account' : 'Sign In'}
+                    </Text>
                   )}
                 </AnimatedButton>
 
@@ -1069,6 +1331,97 @@ const styles = StyleSheet.create({
   },
   authCardInner: {
     padding: 24,
+  },
+  authModeStrip: {
+    flexDirection: 'row',
+    backgroundColor: THEME.subNavBar,
+    borderBottomWidth: 1,
+    borderBottomColor: THEME.border,
+  },
+  authModeTab: {
+    width: '100%',
+    paddingVertical: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderBottomWidth: 3,
+    borderBottomColor: 'transparent',
+  },
+  authModeTabActive: {
+    backgroundColor: THEME.surface,
+    borderBottomColor: '#3B82F6',
+  },
+  authModeTabText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: THEME.textSecondary,
+  },
+  authModeTabTextActive: {
+    color: THEME.ink,
+    fontWeight: '800',
+  },
+  signupCapIdBox: {
+    backgroundColor: THEME.bgSubtle,
+    borderWidth: 1,
+    borderColor: THEME.ochre,
+    borderRadius: 4,
+    padding: 12,
+    marginBottom: 16,
+  },
+  signupCapIdInput: {
+    fontSize: 17,
+    fontWeight: '800',
+    letterSpacing: 2,
+  },
+  capIdHintText: {
+    fontSize: 11,
+    color: THEME.textMuted,
+    marginTop: 5,
+  },
+  authSuccessBox: {
+    width: '100%',
+    backgroundColor: THEME.mossLight,
+    borderWidth: 1,
+    borderColor: THEME.moss,
+    borderRadius: 4,
+    padding: 11,
+    marginBottom: 16,
+  },
+  authSuccessText: {
+    fontSize: 13,
+    color: '#6EE7B7',
+    fontWeight: '700',
+  },
+  orDividerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginVertical: 16,
+  },
+  orDividerLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: THEME.border,
+  },
+  orDividerText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: THEME.textMuted,
+    letterSpacing: 0.7,
+  },
+  emailSubmitBtn: {
+    width: '100%',
+    backgroundColor: THEME.surfaceMuted,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    borderRadius: 4,
+    paddingVertical: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emailSubmitBtnText: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: THEME.ink,
   },
   authSubtitle: {
     fontSize: 14,
