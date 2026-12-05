@@ -10,6 +10,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AnimatedButton } from '@/components/AnimatedButton';
 import { CapEmblemLogo } from '@/components/CapEmblemLogo';
+import { subscribeCapIdUpdated } from '@/components/CapIdRequiredModalHost';
 import AttendanceTab from '@/components/squadron/AttendanceTab';
 import ChainOfCommandTab from '@/components/squadron/ChainOfCommandTab';
 import EventsTab from '@/components/squadron/EventsTab';
@@ -23,6 +24,7 @@ import {
   getMemberTypePermissions,
   inferCapAccountType,
   normalizeSquadronMemberTypes,
+  sanitizeCapIdInput,
 } from '@/lib/capFormat';
 import {
   dispatchDevNotification,
@@ -153,6 +155,7 @@ export default function SquadronWorkspaceScreen() {
           email?: string | null;
           rank?: string | null;
           account_type?: string | null;
+          cap_id?: string | null;
         }
       >();
 
@@ -167,6 +170,7 @@ export default function SquadronWorkspaceScreen() {
             email: p.email,
             rank: p.rank || p.grade || p.cap_rank,
             account_type: p.account_type,
+            cap_id: p.cap_id,
           });
         });
       }
@@ -218,6 +222,9 @@ export default function SquadronWorkspaceScreen() {
           accountType = inferredType;
         }
 
+        const memberCapId =
+          sanitizeCapIdInput(m.cap_id || joinedProfile?.cap_id || prof?.cap_id) || null;
+
         return {
           id: m.id || m.user_id,
           user_id: m.user_id,
@@ -225,6 +232,7 @@ export default function SquadronWorkspaceScreen() {
           account_type: accountType,
           full_name: formattedName,
           email,
+          cap_id: memberCapId,
           can_create_events: Boolean(m.can_create_events),
           can_manage_promotions: Boolean(m.can_manage_promotions),
         };
@@ -291,6 +299,14 @@ export default function SquadronWorkspaceScreen() {
   useEffect(() => {
     loadWorkspace();
   }, [loadWorkspace]);
+
+  useEffect(() => {
+    return subscribeCapIdUpdated((uid, updatedCapId) => {
+      setMembers((prev) =>
+        prev.map((m) => (m.user_id === uid ? { ...m, cap_id: updatedCapId } : m))
+      );
+    });
+  }, []);
 
   useEffect(() => {
     if (!squadronId || !currentUserId) return;

@@ -4,6 +4,7 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppBannerHost } from '@/components/AppBannerHost';
+import { CapIdRequiredModalHost } from '@/components/CapIdRequiredModalHost';
 import { THEME } from '@/lib/theme';
 
 export default function RootLayout() {
@@ -12,6 +13,7 @@ export default function RootLayout() {
       <View style={styles.root}>
         <StatusBar style="light" />
         <Stack screenOptions={{ headerShown: false }} />
+        <CapIdRequiredModalHost />
         <AppBannerHost />
       </View>
     </SafeAreaProvider>
