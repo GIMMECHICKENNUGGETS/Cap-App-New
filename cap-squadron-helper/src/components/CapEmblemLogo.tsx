@@ -96,10 +96,10 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   framedBox: {
-    backgroundColor: '#132033',
+    backgroundColor: '#101924',
     borderWidth: 1,
     borderColor: '#2A3B54',
-    borderRadius: 3,
+    borderRadius: 6,
   },
   leg: {
     position: 'absolute',

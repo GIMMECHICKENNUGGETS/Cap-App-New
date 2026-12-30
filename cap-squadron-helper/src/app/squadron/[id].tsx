@@ -1,7 +1,8 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
+  Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -9,6 +10,18 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AnimatedButton } from '@/components/AnimatedButton';
+import { CommandPalette, PaletteItem } from '@/components/ui/CommandPalette';
+import { showToast } from '@/components/ui/ToastHost';
+import {
+  CountPill,
+  FadeUp,
+  Kbd,
+  SectionLabel,
+  SkeletonBlock,
+  SkeletonStack,
+  Sparkline,
+  StatTile,
+} from '@/components/ui/primitives';
 import { CapEmblemLogo } from '@/components/CapEmblemLogo';
 import { subscribeCapIdUpdated } from '@/components/CapIdRequiredModalHost';
 import AttendanceTab from '@/components/squadron/AttendanceTab';
@@ -33,7 +46,7 @@ import {
   setUserLastSeenAt,
 } from '@/lib/notifications';
 import { supabase } from '@/lib/supabase';
-import { isDevAccessUser, THEME } from '@/lib/theme';
+import { isDevAccessUser, RADIUS, SHADOW, SPACE, THEME, TYPE } from '@/lib/theme';
 import { Squadron, SquadronMember, StreamPost } from '@/types/squadron';
 
 type TabKey =
@@ -72,6 +85,8 @@ export default function SquadronWorkspaceScreen() {
   const [squadron, setSquadron] = useState<Squadron | null>(null);
   const [members, setMembers] = useState<SquadronMember[]>([]);
   const [posts, setPosts] = useState<StreamPost[]>([]);
+
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   const [unreadStream, setUnreadStream] = useState(0);
   const [unreadEvents, setUnreadEvents] = useState(0);
@@ -470,11 +485,94 @@ export default function SquadronWorkspaceScreen() {
     }
   };
 
+  // ⌘K / Ctrl+K command palette (web + hardware keyboards)
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const handler = (event: KeyboardEvent) => {
+      const isMod = event.metaKey || event.ctrlKey;
+      if (isMod && (event.key === 'k' || event.key === 'K')) {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
+      }
+      if (event.key === '/' && !isMod) {
+        const target = event.target as HTMLElement | null;
+        const tag = (target?.tagName || '').toLowerCase();
+        if (tag === 'input' || tag === 'textarea') return;
+        event.preventDefault();
+        setPaletteOpen(true);
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, []);
+
+  const paletteItems: PaletteItem[] = useMemo(() => {
+    const items: PaletteItem[] = visibleTabs.map((tab) => ({
+      id: `tab-${tab.key}`,
+      label: `Go to ${tab.label}`,
+      hint: tab.key === activeTab ? 'current' : 'tab',
+      group: 'Navigate',
+      keywords: tab.key,
+      onSelect: () => handleSelectTab(tab.key),
+    }));
+
+    if (squadron) {
+      items.push({
+        id: 'copy-code',
+        label: 'Copy join code',
+        hint: squadron.join_code || squadron.code || squadron.invite_code || '',
+        group: 'Actions',
+        keywords: 'invite share link',
+        onSelect: () => {
+          const code = squadron.join_code || squadron.code || squadron.invite_code || '';
+          if (code) copyJoinCode(code);
+        },
+      });
+      items.push({
+        id: 'open-people',
+        label: 'Find a member',
+        hint: `${members.length} on roster`,
+        group: 'Actions',
+        keywords: 'roster people search capid',
+        onSelect: () => handleSelectTab('roster'),
+      });
+      items.push({
+        id: 'open-events',
+        label: 'Open squadron calendar',
+        group: 'Actions',
+        keywords: 'calendar meeting schedule',
+        onSelect: () => handleSelectTab('events'),
+      });
+    }
+
+    items.push({
+      id: 'leave',
+      label: 'Back to my units',
+      group: 'Actions',
+      keywords: 'home exit switch',
+      onSelect: () => router.replace('/'),
+    });
+
+    return items;
+  }, [activeTab, members.length, router, squadron, visibleTabs]);
+
   if (loading) {
     return (
-      <SafeAreaView style={styles.centeredScreen}>
-        <ActivityIndicator size="large" color={THEME.olive} />
-        <Text style={styles.loadingText}>Opening Unit Workspace...</Text>
+      <SafeAreaView style={styles.screen} edges={['top']}>
+        <View style={styles.topNavShell}>
+          <View style={styles.topCommandInner}>
+            <SkeletonBlock width={26} height={26} radius={4} />
+            <View style={{ flex: 1, gap: 6 }}>
+              <SkeletonBlock width="46%" height={14} />
+              <SkeletonBlock width="28%" height={9} />
+            </View>
+            <SkeletonBlock width={64} height={24} radius={4} />
+          </View>
+        </View>
+        <View style={styles.workspaceContent}>
+          <SkeletonBlock width="30%" height={12} style={{ marginBottom: 16 }} />
+          <SkeletonStack count={3} />
+        </View>
       </SafeAreaView>
     );
   }
@@ -510,7 +608,7 @@ export default function SquadronWorkspaceScreen() {
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
-      {/* eServices-Style Top Command Bar */}
+      {/* ── Command bar ─────────────────────────────────────────── */}
       <View style={styles.topNavShell}>
         <View style={styles.topCommandBar}>
           <View style={styles.topCommandInner}>
@@ -518,65 +616,60 @@ export default function SquadronWorkspaceScreen() {
               <AnimatedButton
                 onPress={() => router.replace('/')}
                 style={styles.menuBlockBtn}
+                accessibilityLabel="Back to units"
               >
-                <Text style={styles.menuBlockText}>← Units</Text>
+                <Text style={styles.menuBlockText}>←</Text>
               </AnimatedButton>
 
-              <CapEmblemLogo size={26} />
-              <View style={styles.brandDivider} />
+              <CapEmblemLogo size={28} />
 
               <View style={styles.titleBlock}>
-                <Text style={styles.squadronTitle} numberOfLines={1}>
-                  {squadron.name}
-                </Text>
+                <View style={styles.titleRow}>
+                  <Text style={styles.squadronTitle} numberOfLines={1}>
+                    {squadron.name}
+                  </Text>
+                  <CountPill
+                    value={isDevUser ? 'DEV' : isAdmin ? 'ADMIN' : memberType.label.toUpperCase()}
+                    tone={isDevUser ? 'command' : isAdmin ? 'accent' : 'neutral'}
+                  />
+                </View>
                 <Text style={styles.squadronSubtitle} numberOfLines={1}>
-                  {wingOrState ? `${wingOrState} • ` : ''}
-                  {squadron.charter_number
-                    ? squadron.charter_number
-                    : 'Civil Air Patrol'}
+                  {wingOrState ? `${wingOrState} · ` : ''}
+                  {squadron.charter_number ? `Charter ${squadron.charter_number} · ` : ''}
+                  {members.length} members
                 </Text>
               </View>
             </View>
 
             <View style={styles.topRightGroup}>
+              <Pressable
+                onPress={() => setPaletteOpen(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Search and commands"
+                style={styles.searchBtn}
+              >
+                <Text style={styles.searchBtnGlyph}>⌕</Text>
+                <Text style={styles.searchBtnText}>Search</Text>
+                <View style={styles.searchBtnKbd}>
+                  <Kbd>⌘K</Kbd>
+                </View>
+              </Pressable>
+
               {Boolean(joinCode) && (
                 <AnimatedButton
                   onPress={() => copyJoinCode(joinCode)}
                   style={styles.topCodeBtn}
+                  accessibilityLabel={`Copy join code ${joinCode}`}
                 >
-                  <Text style={styles.topCodeLabel}>CODE:</Text>
+                  <Text style={styles.topCodeLabel}>CODE</Text>
                   <Text style={styles.topCodeValue}>{joinCode}</Text>
                 </AnimatedButton>
               )}
-
-              <View
-                style={[
-                  styles.roleBadge,
-                  isDevUser
-                    ? styles.roleBadgeDev
-                    : isAdmin
-                      ? styles.roleBadgeAdmin
-                      : undefined,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.roleBadgeText,
-                    isDevUser
-                      ? styles.roleBadgeTextDev
-                      : isAdmin
-                        ? styles.roleBadgeTextAdmin
-                        : undefined,
-                  ]}
-                >
-                  {badgeLabel}
-                </Text>
-              </View>
             </View>
           </View>
         </View>
 
-        {/* eServices-Style Blocky Secondary Menu Bar */}
+        {/* ── Module rail ────────────────────────────────────────── */}
         <View style={styles.subNavStrip}>
           <ScrollView
             horizontal
@@ -612,12 +705,59 @@ export default function SquadronWorkspaceScreen() {
                       </Text>
                     </View>
                   )}
+                  {active && <View style={styles.tabActiveRule} />}
                 </AnimatedButton>
               );
             })}
           </ScrollView>
         </View>
       </View>
+
+      <CommandPalette
+        open={paletteOpen}
+        items={paletteItems}
+        onClose={() => setPaletteOpen(false)}
+        placeholder={`Search ${squadron.name}, tabs, actions…`}
+      />
+
+      {activeTab === 'stream' && !isChainTab && (
+        <View style={styles.opsRibbon}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.opsRibbonInner}
+          >
+            <StatTile
+              label="UNIT STRENGTH"
+              value={members.length}
+              hint={`${
+                members.filter((m) => m.account_type === 'cadet').length
+              } cadets · ${
+                members.filter((m) => m.account_type === 'senior').length
+              } seniors`}
+              accent={THEME.olive}
+              index={0}
+              style={styles.opsTile}
+            />
+            <StatTile
+              label="STREAM ACTIVITY"
+              value={posts.length}
+              hint={unreadStream > 0 ? `${unreadStream} new` : 'all caught up'}
+              accent={THEME.slate}
+              index={1}
+              style={styles.opsTile}
+            />
+            <StatTile
+              label="YOUR ROLE"
+              value={memberType.label}
+              hint={isAdmin ? 'event + roster control' : 'member access'}
+              accent={THEME.ochre}
+              index={2}
+              style={styles.opsTileWide}
+            />
+          </ScrollView>
+        </View>
+      )}
 
       {isChainTab ? (
         <View style={styles.lockedChainShell}>
@@ -637,6 +777,7 @@ export default function SquadronWorkspaceScreen() {
           nestedScrollEnabled
         >
           <View style={[styles.contentColumn, activeTab === 'events' && styles.fullWidthColumn]}>
+            <FadeUp resetKey={activeTab} distance={8}>
             {activeTab === 'stream' && (
               <StreamTab
                 squadron={squadron}
@@ -709,6 +850,7 @@ export default function SquadronWorkspaceScreen() {
                 isAdmin={isAdmin}
               />
             )}
+            </FadeUp>
           </View>
         </ScrollView>
       )}
@@ -723,184 +865,229 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.bg,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 24,
+    padding: SPACE.xl,
   },
   loadingText: {
-    marginTop: 12,
-    fontSize: 14,
+    marginTop: SPACE.md,
+    ...TYPE.small,
     color: THEME.textSecondary,
-    fontWeight: '600',
   },
-  errorTitle: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: THEME.ink,
-    marginBottom: 6,
-  },
+  errorTitle: { ...TYPE.heading, color: THEME.ink, marginBottom: 6 },
   errorSubtitle: {
-    fontSize: 14,
+    ...TYPE.body,
     color: THEME.textSecondary,
     textAlign: 'center',
-    marginBottom: 20,
+    marginBottom: SPACE.xl,
   },
   backHomeBtn: {
     backgroundColor: THEME.olive,
     borderWidth: 1,
-    borderColor: '#3B82F6',
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    borderRadius: 3,
+    borderColor: THEME.focusRing,
+    paddingHorizontal: SPACE.xl,
+    paddingVertical: SPACE.md,
+    borderRadius: RADIUS.sm,
   },
-  backHomeBtnText: { color: THEME.textOnDark, fontSize: 13, fontWeight: '700' },
+  backHomeBtnText: { ...TYPE.caption, color: THEME.textOnDark },
+
+  /* Command bar */
   topNavShell: {
     backgroundColor: THEME.navBar,
     borderBottomWidth: 1,
     borderBottomColor: THEME.border,
   },
-  topCommandBar: {
-    backgroundColor: THEME.navBar,
-    borderBottomWidth: 1,
-    borderBottomColor: THEME.borderMuted,
-  },
+  topCommandBar: { backgroundColor: 'transparent' },
   topCommandInner: {
-    maxWidth: 1180,
+    maxWidth: 1240,
     width: '100%',
     alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+    gap: SPACE.md,
+    paddingHorizontal: SPACE.lg,
+    paddingVertical: SPACE.md,
   },
   topLeftGroup: {
     flex: 1,
     minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: SPACE.md,
   },
   topRightGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: SPACE.sm,
     flexShrink: 0,
   },
-  brandDivider: {
-    width: 1,
-    height: 22,
-    backgroundColor: THEME.border,
-  },
+  brandDivider: { width: 1, height: 22, backgroundColor: THEME.border },
   menuBlockBtn: {
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderRadius: 3,
+    width: 30,
+    height: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: RADIUS.sm,
     borderWidth: 1,
     borderColor: THEME.border,
     backgroundColor: THEME.surface,
-    flexShrink: 0,
   },
-  menuBlockText: { fontSize: 12, fontWeight: '700', color: THEME.textSecondary },
+  menuBlockText: { fontSize: 13, fontWeight: '800', color: THEME.textSecondary },
   titleBlock: { flex: 1, minWidth: 0 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: SPACE.sm },
   squadronTitle: {
+    ...TYPE.title,
     fontSize: 16,
-    fontWeight: '800',
     color: THEME.ink,
-    letterSpacing: -0.1,
+    flexShrink: 1,
   },
   squadronSubtitle: {
-    fontSize: 11,
+    ...TYPE.caption,
     fontWeight: '600',
     color: THEME.textMuted,
-    marginTop: 1,
+    marginTop: 2,
+    letterSpacing: 0.1,
   },
+
+  /* Search trigger */
+  searchBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    height: 30,
+    paddingLeft: 9,
+    paddingRight: 5,
+    borderRadius: RADIUS.sm,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    backgroundColor: THEME.surface,
+  },
+  searchBtnGlyph: { fontSize: 13, fontWeight: '800', color: THEME.textMuted },
+  searchBtnText: { ...TYPE.caption, color: THEME.textSecondary },
+  searchBtnKbd: { opacity: 0.85 },
+
+  /* Join code */
   topCodeBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 6,
+    height: 30,
     backgroundColor: THEME.subNavBar,
     borderWidth: 1,
     borderColor: THEME.border,
     paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: 3,
+    borderRadius: RADIUS.sm,
   },
   topCodeLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: THEME.textMuted,
-  },
-  topCodeValue: {
-    fontSize: 12,
+    ...TYPE.micro,
+    fontSize: 9,
     fontWeight: '800',
-    color: THEME.ink,
-    letterSpacing: 1.2,
+    color: THEME.textMuted,
+    letterSpacing: 0.9,
   },
+  topCodeValue: { ...TYPE.mono, fontSize: 11, color: THEME.ochreDark },
+
   roleBadge: {
     backgroundColor: THEME.surface,
     borderWidth: 1,
     borderColor: THEME.border,
-    paddingHorizontal: 10,
+    paddingHorizontal: SPACE.sm + 2,
     paddingVertical: 5,
-    borderRadius: 3,
+    borderRadius: RADIUS.sm,
     flexShrink: 0,
   },
   roleBadgeAdmin: { backgroundColor: THEME.oliveLight, borderColor: THEME.olive },
   roleBadgeDev: { backgroundColor: THEME.ochreLight, borderColor: THEME.ochre },
-  roleBadgeText: { fontSize: 11, fontWeight: '700', color: THEME.textSecondary },
+  roleBadgeText: { ...TYPE.micro, color: THEME.textSecondary, letterSpacing: 0.6 },
   roleBadgeTextAdmin: { color: THEME.oliveDark },
-  roleBadgeTextDev: { color: THEME.ochreDark, fontWeight: '800' },
+  roleBadgeTextDev: { color: THEME.ochreDark },
+
+  /* Module rail */
   subNavStrip: {
     backgroundColor: THEME.subNavBar,
+    borderTopWidth: 1,
+    borderTopColor: THEME.borderMuted,
   },
-  tabStrip: { maxWidth: 1180, width: '100%', alignSelf: 'center' },
+  tabStrip: { maxWidth: 1240, width: '100%', alignSelf: 'center' },
   tabStripContent: {
-    paddingHorizontal: 16,
+    paddingHorizontal: SPACE.md,
     gap: 2,
   },
   tabBlock: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderBottomWidth: 3,
+    paddingVertical: SPACE.md - 1,
+    paddingHorizontal: SPACE.md + 2,
+    borderBottomWidth: 2,
     borderBottomColor: 'transparent',
     backgroundColor: 'transparent',
   },
   tabBlockActive: {
     backgroundColor: THEME.surface,
-    borderBottomColor: '#3B82F6',
+    borderBottomColor: THEME.olive,
   },
   tabBlockText: {
-    fontSize: 13,
+    ...TYPE.small,
     fontWeight: '600',
-    color: THEME.textSecondary,
+    color: THEME.textMuted,
   },
   tabBlockTextActive: {
     color: THEME.ink,
     fontWeight: '800',
   },
+  tabActiveRule: {
+    position: 'absolute',
+    top: 0,
+    left: 8,
+    right: 8,
+    height: 1,
+    backgroundColor: THEME.ochre,
+    opacity: 0.55,
+  },
   badgeDot: {
     backgroundColor: THEME.terracotta,
-    borderRadius: 2,
-    minWidth: 18,
-    height: 17,
+    borderRadius: RADIUS.pill,
+    minWidth: 17,
+    height: 16,
     paddingHorizontal: 4,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  badgeDotText: { color: THEME.textOnDark, fontSize: 10, fontWeight: '800' },
+  badgeDotText: {
+    color: THEME.textOnDark,
+    fontSize: 9,
+    fontWeight: '900',
+    fontVariant: ['tabular-nums'],
+  },
+
+  /* Ops ribbon */
+  opsRibbon: {
+    borderBottomWidth: 1,
+    borderBottomColor: THEME.borderMuted,
+    backgroundColor: 'rgba(10, 14, 20, 0.6)',
+  },
+  opsRibbonInner: {
+    maxWidth: 1240,
+    width: '100%',
+    alignSelf: 'center',
+    flexDirection: 'row',
+    gap: SPACE.sm,
+    paddingHorizontal: SPACE.lg,
+    paddingVertical: SPACE.md,
+  },
+  opsTile: { flex: 1, minWidth: 150, maxWidth: 240 },
+  opsTileWide: { flex: 1, minWidth: 170, maxWidth: 260 },
+
   lockedChainShell: {
     flex: 1,
     width: '100%',
-    maxWidth: 1180,
+    maxWidth: 1240,
     alignSelf: 'center',
-    padding: 14,
+    padding: SPACE.md,
     overflow: 'hidden',
   },
   workspaceScroll: { flex: 1 },
-  workspaceContent: { padding: 18, paddingBottom: 56 },
-  contentColumn: { maxWidth: 1180, width: '100%', alignSelf: 'center' },
+  workspaceContent: { padding: SPACE.lg, paddingBottom: 64 },
+  contentColumn: { maxWidth: 1240, width: '100%', alignSelf: 'center' },
   fullWidthColumn: { maxWidth: '100%' as any, width: '100%' },
 });

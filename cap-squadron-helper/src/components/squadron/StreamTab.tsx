@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { AnimatedButton } from '@/components/AnimatedButton';
+import { SkeletonStack } from '@/components/ui/primitives';
 import { isCadetOfficerNameOrRank } from '@/lib/capFormat';
 import { showAppAlert } from '@/lib/notifications';
 import { supabase } from '@/lib/supabase';
@@ -183,7 +184,7 @@ function getUniformBadgeColors(u: CanonicalUniform) {
   if (u === 'Blues') {
     return {
       bg: THEME.oliveLight,
-      border: '#3B82F6',
+      border: '#4C8DFF',
       text: THEME.oliveDark,
     };
   }
@@ -820,7 +821,7 @@ export default function StreamTab({
       {/* Stream Posts Feed */}
       {loading ? (
         <View style={styles.centeredBox}>
-          <ActivityIndicator size="large" color={THEME.olive} />
+          <SkeletonStack count={2} />
         </View>
       ) : filteredPosts.length === 0 ? (
         <View style={styles.emptyCard}>
@@ -1153,7 +1154,7 @@ const styles = StyleSheet.create({
   container: { width: '100%' },
   panel: {
     backgroundColor: THEME.surface,
-    borderRadius: 4,
+    borderRadius: 7,
     borderWidth: 1,
     borderColor: THEME.border,
     marginBottom: 16,
@@ -1189,7 +1190,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.moss,
     paddingHorizontal: 6,
     paddingVertical: 2,
-    borderRadius: 3,
+    borderRadius: 6,
   },
   autoPillText: {
     fontSize: 9,
@@ -1208,7 +1209,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.border,
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 3,
+    borderRadius: 6,
   },
   headerSecondaryBtnText: {
     fontSize: 11,
@@ -1218,10 +1219,10 @@ const styles = StyleSheet.create({
   headerPrimaryBtn: {
     backgroundColor: THEME.olive,
     borderWidth: 1,
-    borderColor: '#3B82F6',
+    borderColor: '#4C8DFF',
     paddingHorizontal: 11,
     paddingVertical: 5,
-    borderRadius: 3,
+    borderRadius: 6,
   },
   headerPrimaryBtnText: {
     fontSize: 11,
@@ -1277,7 +1278,7 @@ const styles = StyleSheet.create({
   uodStatusBox: {
     minWidth: 136,
     borderWidth: 1,
-    borderRadius: 4,
+    borderRadius: 7,
     paddingHorizontal: 16,
     paddingVertical: 12,
     alignItems: 'center',
@@ -1313,7 +1314,7 @@ const styles = StyleSheet.create({
     marginTop: 10,
     borderWidth: 1,
     borderColor: THEME.border,
-    borderRadius: 3,
+    borderRadius: 6,
     backgroundColor: THEME.bgSubtle,
     overflow: 'hidden',
   },
@@ -1350,7 +1351,7 @@ const styles = StyleSheet.create({
   },
   monthTableUodBadge: {
     borderWidth: 1,
-    borderRadius: 3,
+    borderRadius: 6,
     paddingHorizontal: 9,
     paddingVertical: 3,
     minWidth: 62,
@@ -1379,11 +1380,11 @@ const styles = StyleSheet.create({
     borderColor: THEME.border,
     paddingHorizontal: 9,
     paddingVertical: 4,
-    borderRadius: 3,
+    borderRadius: 6,
   },
   tagChipActive: {
     backgroundColor: THEME.olive,
-    borderColor: '#3B82F6',
+    borderColor: '#4C8DFF',
   },
   tagChipText: {
     fontSize: 11,
@@ -1397,7 +1398,7 @@ const styles = StyleSheet.create({
     minHeight: 74,
     borderWidth: 1,
     borderColor: THEME.border,
-    borderRadius: 3,
+    borderRadius: 6,
     padding: 11,
     fontSize: 14,
     color: THEME.ink,
@@ -1416,10 +1417,10 @@ const styles = StyleSheet.create({
   postButton: {
     backgroundColor: THEME.olive,
     borderWidth: 1,
-    borderColor: '#3B82F6',
+    borderColor: '#4C8DFF',
     paddingVertical: 8,
     paddingHorizontal: 15,
-    borderRadius: 3,
+    borderRadius: 6,
     alignItems: 'center',
   },
   postButtonText: { color: THEME.textOnDark, fontSize: 13, fontWeight: '700' },
@@ -1450,14 +1451,14 @@ const styles = StyleSheet.create({
   miniFilterBtn: {
     paddingHorizontal: 9,
     paddingVertical: 5,
-    borderRadius: 3,
+    borderRadius: 6,
     borderWidth: 1,
     borderColor: THEME.border,
     backgroundColor: THEME.surface,
   },
   miniFilterBtnActive: {
     backgroundColor: THEME.olive,
-    borderColor: '#3B82F6',
+    borderColor: '#4C8DFF',
   },
   miniFilterText: {
     fontSize: 11,
@@ -1474,7 +1475,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.surface,
     borderWidth: 1,
     borderColor: THEME.border,
-    borderRadius: 3,
+    borderRadius: 6,
     minWidth: 180,
     paddingRight: 4,
   },
@@ -1497,7 +1498,7 @@ const styles = StyleSheet.create({
   centeredBox: { paddingVertical: 40, alignItems: 'center' },
   emptyCard: {
     backgroundColor: THEME.surface,
-    borderRadius: 4,
+    borderRadius: 7,
     borderWidth: 1,
     borderColor: THEME.border,
     padding: 28,
@@ -1511,7 +1512,7 @@ const styles = StyleSheet.create({
   },
   postCard: {
     backgroundColor: THEME.surface,
-    borderRadius: 4,
+    borderRadius: 7,
     borderWidth: 1,
     borderColor: THEME.border,
     padding: 15,
@@ -1526,7 +1527,7 @@ const styles = StyleSheet.create({
   avatar: {
     width: 34,
     height: 34,
-    borderRadius: 3,
+    borderRadius: 6,
     backgroundColor: THEME.surfaceMuted,
     borderWidth: 1,
     borderColor: THEME.border,
@@ -1563,7 +1564,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.border,
     paddingHorizontal: 9,
     paddingVertical: 4,
-    borderRadius: 3,
+    borderRadius: 6,
   },
   deletePostBtnText: { fontSize: 11, fontWeight: '600', color: THEME.terracottaDark },
   postContent: {
@@ -1582,7 +1583,7 @@ const styles = StyleSheet.create({
   modalCard: {
     width: '100%',
     backgroundColor: THEME.surface,
-    borderRadius: 4,
+    borderRadius: 7,
     borderWidth: 1,
     borderColor: THEME.border,
     overflow: 'hidden',
@@ -1634,7 +1635,7 @@ const styles = StyleSheet.create({
     minWidth: 44,
     paddingVertical: 8,
     paddingHorizontal: 6,
-    borderRadius: 3,
+    borderRadius: 6,
     borderWidth: 1,
     borderColor: THEME.border,
     backgroundColor: THEME.bgSubtle,
@@ -1643,7 +1644,7 @@ const styles = StyleSheet.create({
   },
   weekdayBtnActive: {
     backgroundColor: THEME.olive,
-    borderColor: '#3B82F6',
+    borderColor: '#4C8DFF',
   },
   weekdayBtnText: {
     fontSize: 12,
@@ -1656,7 +1657,7 @@ const styles = StyleSheet.create({
   fieldInput: {
     borderWidth: 1,
     borderColor: THEME.border,
-    borderRadius: 3,
+    borderRadius: 6,
     backgroundColor: THEME.bgSubtle,
     paddingHorizontal: 11,
     paddingVertical: 9,
@@ -1671,7 +1672,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.bgSubtle,
     borderWidth: 1,
     borderColor: THEME.border,
-    borderRadius: 3,
+    borderRadius: 6,
     padding: 12,
     marginBottom: 14,
   },
@@ -1699,7 +1700,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.bgSubtle,
     borderWidth: 1,
     borderColor: THEME.border,
-    borderRadius: 3,
+    borderRadius: 6,
     padding: 12,
     marginBottom: 10,
   },
@@ -1724,7 +1725,7 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingVertical: 8,
     paddingHorizontal: 12,
-    borderRadius: 3,
+    borderRadius: 6,
     borderWidth: 1,
     borderColor: THEME.border,
     backgroundColor: THEME.surface,
@@ -1733,7 +1734,7 @@ const styles = StyleSheet.create({
   uniformSegBtnCompact: {
     paddingVertical: 5,
     paddingHorizontal: 12,
-    borderRadius: 3,
+    borderRadius: 6,
     borderWidth: 1,
     borderColor: THEME.border,
     backgroundColor: THEME.surface,
@@ -1741,7 +1742,7 @@ const styles = StyleSheet.create({
   },
   uniformSegBtnActive: {
     backgroundColor: THEME.olive,
-    borderColor: '#3B82F6',
+    borderColor: '#4C8DFF',
   },
   uniformSegText: {
     fontSize: 12,
@@ -1765,7 +1766,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.surfaceMuted,
     paddingVertical: 8,
     paddingHorizontal: 14,
-    borderRadius: 3,
+    borderRadius: 6,
     borderWidth: 1,
     borderColor: THEME.border,
   },
@@ -1776,7 +1777,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.terracotta,
     paddingVertical: 8,
     paddingHorizontal: 16,
-    borderRadius: 3,
+    borderRadius: 6,
   },
   confirmDeleteBtnText: { color: THEME.textOnDark, fontSize: 13, fontWeight: '700' },
 });

@@ -12,6 +12,8 @@ import {
   View,
 } from 'react-native';
 import { AnimatedButton } from '@/components/AnimatedButton';
+import { SkeletonStack } from '@/components/ui/primitives';
+import { showToast } from '@/components/ui/ToastHost';
 import {
   CrossPlatformDateInput,
   CrossPlatformTimeInput,
@@ -446,11 +448,11 @@ export default function EventsTab({
         setCapIdSignInInput('');
         setWalkInNameInput('');
       }
-      showAppAlert(
-        'Signed In',
-        `${resolvedName} (#${cleanCapId}) signed in to ${targetEvent.name}.`,
-        'success'
-      );
+      showToast({
+        title: 'Signed in',
+        description: `${resolvedName} · CAPID #${cleanCapId}`,
+        tone: 'success',
+      });
     } catch (err: any) {
       showAppAlert(
         'Sign-In Failed',
@@ -471,6 +473,7 @@ export default function EventsTab({
         .eq('id', checkIn.id);
       if (error) throw error;
       setEventCheckIns((prev) => prev.filter((c) => c.id !== checkIn.id));
+      showToast({ title: 'Sign-in removed', description: checkIn.member_name, tone: 'info' });
     } catch (err: any) {
       showAppAlert('Error', err?.message || 'Could not remove sign-in.', 'error');
     } finally {
@@ -480,7 +483,7 @@ export default function EventsTab({
 
   const handleCopySignInRoster = async (ev: CalendarEvent) => {
     if (eventCheckIns.length === 0) {
-      showAppAlert('Empty Sign-In Log', 'No personnel have signed in yet.', 'info');
+      showToast({ title: 'Sign-in log is empty', tone: 'info' });
       return;
     }
     const lines = [
@@ -497,11 +500,11 @@ export default function EventsTab({
       }),
     ];
     await Clipboard.setStringAsync(lines.join('\n'));
-    showAppAlert(
-      'Copied Roster',
-      `Copied ${eventCheckIns.length} CAPID sign-in records to clipboard.`,
-      'success'
-    );
+    showToast({
+      title: 'Sign-in log copied',
+      description: `${eventCheckIns.length} CAPID records on the clipboard`,
+      tone: 'success',
+    });
   };
 
   const handleOpenOrCreateWeeklyMeetingDashboard = async (targetDateYmd: string) => {
@@ -1655,7 +1658,7 @@ export default function EventsTab({
 
       {loading ? (
         <View style={styles.centeredBox}>
-          <ActivityIndicator size="large" color={THEME.olive} />
+          <SkeletonStack count={2} />
         </View>
       ) : viewMode === 'calendar' ? (
         <>
@@ -1983,14 +1986,14 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.surfaceMuted,
     borderWidth: 2,
     borderColor: THEME.border,
-    borderRadius: 5,
+    borderRadius: 7,
     padding: 3,
     gap: 4,
   },
   viewModeBtn: {
     paddingVertical: 6,
     paddingHorizontal: 12,
-    borderRadius: 4,
+    borderRadius: 7,
   },
   viewModeBtnActive: {
     backgroundColor: THEME.olive,
@@ -2007,7 +2010,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.surface,
     borderWidth: 1,
     borderColor: THEME.border,
-    borderRadius: 4,
+    borderRadius: 7,
     padding: 15,
     marginBottom: 16,
   },
@@ -2030,7 +2033,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.border,
     paddingHorizontal: 11,
     paddingVertical: 6,
-    borderRadius: 5,
+    borderRadius: 7,
   },
   calNavBtnText: {
     fontSize: 12,
@@ -2043,7 +2046,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.ochre,
     paddingHorizontal: 11,
     paddingVertical: 6,
-    borderRadius: 5,
+    borderRadius: 7,
   },
   calTodayBtnText: {
     fontSize: 12,
@@ -2092,7 +2095,7 @@ const styles = StyleSheet.create({
     flexBasis: 0,
     minWidth: 0,
     minHeight: 74,
-    borderRadius: 4,
+    borderRadius: 7,
     backgroundColor: THEME.bgSubtle,
     opacity: 0.35,
   },
@@ -2103,7 +2106,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.bgSubtle,
     borderWidth: 1,
     borderColor: THEME.borderMuted,
-    borderRadius: 4,
+    borderRadius: 7,
     padding: 8,
     justifyContent: 'flex-start',
   },
@@ -2146,7 +2149,7 @@ const styles = StyleSheet.create({
   },
   dayCountBadge: {
     backgroundColor: THEME.oliveLight,
-    borderRadius: 3,
+    borderRadius: 6,
     minWidth: 17,
     height: 17,
     paddingHorizontal: 4,
@@ -2169,7 +2172,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.ochreLight,
     borderWidth: 1,
     borderColor: THEME.ochre,
-    borderRadius: 3,
+    borderRadius: 6,
     paddingHorizontal: 4,
     paddingVertical: 1.5,
   },
@@ -2181,7 +2184,7 @@ const styles = StyleSheet.create({
   dayEventChip: {
     marginTop: 4,
     backgroundColor: THEME.oliveLight,
-    borderRadius: 3,
+    borderRadius: 6,
     paddingHorizontal: 5,
     paddingVertical: 2,
   },
@@ -2251,7 +2254,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.border,
     paddingHorizontal: 12,
     paddingVertical: 7,
-    borderRadius: 5,
+    borderRadius: 7,
   },
   scheduleOnDateBtnText: {
     fontSize: 12,
@@ -2262,7 +2265,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.surface,
     borderWidth: 1,
     borderColor: THEME.ochre,
-    borderRadius: 4,
+    borderRadius: 7,
     padding: 14,
     marginBottom: 12,
   },
@@ -2276,10 +2279,10 @@ const styles = StyleSheet.create({
   openMeetingDashboardBtn: {
     backgroundColor: THEME.olive,
     borderWidth: 1,
-    borderColor: '#3B82F6',
+    borderColor: '#4C8DFF',
     paddingHorizontal: 14,
     paddingVertical: 9,
-    borderRadius: 3,
+    borderRadius: 6,
   },
   openMeetingDashboardBtnText: {
     fontSize: 12,
@@ -2296,7 +2299,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.ochreLight,
     borderWidth: 1,
     borderColor: THEME.ochre,
-    borderRadius: 4,
+    borderRadius: 7,
     paddingHorizontal: 8,
     paddingVertical: 2,
   },
@@ -2310,7 +2313,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.oliveLight,
     borderWidth: 1,
     borderColor: THEME.border,
-    borderRadius: 4,
+    borderRadius: 7,
     paddingHorizontal: 8,
     paddingVertical: 2,
   },
@@ -2334,7 +2337,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.surface,
     borderWidth: 2,
     borderColor: THEME.border,
-    borderRadius: 6,
+    borderRadius: 8,
     padding: 14,
   },
   emptySelectedDateText: {
@@ -2359,7 +2362,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.border,
     paddingVertical: 10,
     paddingHorizontal: 16,
-    borderRadius: 5,
+    borderRadius: 7,
   },
   createBtnText: { color: THEME.textOnDark, fontSize: 13, fontWeight: '800' },
   centeredBox: { paddingVertical: 40, alignItems: 'center' },
@@ -2367,7 +2370,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.surface,
     borderWidth: 2,
     borderColor: THEME.border,
-    borderRadius: 6,
+    borderRadius: 8,
     padding: 30,
     alignItems: 'center',
   },
@@ -2377,7 +2380,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.surface,
     borderWidth: 2,
     borderColor: THEME.border,
-    borderRadius: 6,
+    borderRadius: 8,
     padding: 16,
     marginBottom: 14,
   },
@@ -2412,7 +2415,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.border,
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 4,
+    borderRadius: 7,
   },
   peopleCountText: { fontSize: 12, fontWeight: '800', color: THEME.ink },
   statusPill: {
@@ -2420,7 +2423,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.border,
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 4,
+    borderRadius: 7,
   },
   statusPillSent: { backgroundColor: THEME.mossLight, borderColor: THEME.moss },
   statusPillPending: { backgroundColor: THEME.ochreLight, borderColor: THEME.ochre },
@@ -2442,7 +2445,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.border,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 5,
+    borderRadius: 7,
   },
   backMenuBtnText: { fontSize: 13, fontWeight: '800', color: THEME.ink },
   editBtn: {
@@ -2451,7 +2454,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.border,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 5,
+    borderRadius: 7,
   },
   editBtnText: { fontSize: 13, fontWeight: '800', color: THEME.slateDark },
   deleteBtn: {
@@ -2460,14 +2463,14 @@ const styles = StyleSheet.create({
     borderColor: THEME.terracotta,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 5,
+    borderRadius: 7,
   },
   deleteBtnText: { fontSize: 13, fontWeight: '800', color: THEME.terracottaDark },
   dashboardHeroCard: {
     backgroundColor: THEME.surface,
     borderWidth: 2,
     borderColor: THEME.border,
-    borderRadius: 6,
+    borderRadius: 8,
     padding: 18,
     marginBottom: 14,
     shadowColor: THEME.shadow,
@@ -2482,7 +2485,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.olive,
     paddingHorizontal: 9,
     paddingVertical: 4,
-    borderRadius: 3,
+    borderRadius: 6,
   },
   dashboardModeBadgeText: {
     fontSize: 10,
@@ -2496,7 +2499,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.moss,
     paddingHorizontal: 9,
     paddingVertical: 4,
-    borderRadius: 3,
+    borderRadius: 6,
   },
   signedInSummaryPillText: {
     fontSize: 11,
@@ -2509,7 +2512,7 @@ const styles = StyleSheet.create({
     borderColor: '#34D399',
     paddingVertical: 10,
     paddingHorizontal: 14,
-    borderRadius: 4,
+    borderRadius: 7,
   },
   selfCheckInBtnText: {
     fontSize: 13,
@@ -2522,7 +2525,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.moss,
     paddingVertical: 9,
     paddingHorizontal: 13,
-    borderRadius: 4,
+    borderRadius: 7,
     justifyContent: 'center',
   },
   alreadySignedInPillText: {
@@ -2534,7 +2537,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.surface,
     borderWidth: 1,
     borderColor: THEME.border,
-    borderRadius: 4,
+    borderRadius: 7,
     padding: 16,
     marginBottom: 14,
   },
@@ -2570,7 +2573,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.border,
     paddingHorizontal: 12,
     paddingVertical: 7,
-    borderRadius: 3,
+    borderRadius: 6,
   },
   exportRosterBtnText: {
     fontSize: 12,
@@ -2587,7 +2590,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.bgSubtle,
     borderWidth: 1,
     borderColor: THEME.border,
-    borderRadius: 3,
+    borderRadius: 6,
     paddingHorizontal: 13,
     paddingVertical: 10,
     fontSize: 16,
@@ -2599,7 +2602,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.bgSubtle,
     borderWidth: 1,
     borderColor: THEME.border,
-    borderRadius: 3,
+    borderRadius: 6,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
@@ -2609,10 +2612,10 @@ const styles = StyleSheet.create({
   kioskSubmitBtn: {
     backgroundColor: THEME.olive,
     borderWidth: 1,
-    borderColor: '#3B82F6',
+    borderColor: '#4C8DFF',
     paddingHorizontal: 18,
     paddingVertical: 11,
-    borderRadius: 3,
+    borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2625,7 +2628,7 @@ const styles = StyleSheet.create({
     marginTop: 10,
     paddingHorizontal: 11,
     paddingVertical: 8,
-    borderRadius: 3,
+    borderRadius: 6,
     borderWidth: 1,
   },
   matchPreviewFound: {
@@ -2673,7 +2676,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.olive,
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 3,
+    borderRadius: 6,
   },
   checkInCapIdTagText: {
     fontSize: 12,
@@ -2697,7 +2700,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.border,
     paddingHorizontal: 9,
     paddingVertical: 4,
-    borderRadius: 3,
+    borderRadius: 6,
   },
   undoCheckInBtnText: {
     fontSize: 11,
@@ -2716,7 +2719,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.border,
     paddingHorizontal: 7,
     paddingVertical: 2,
-    borderRadius: 3,
+    borderRadius: 6,
   },
   personCapIdBadgeText: {
     fontSize: 10,
@@ -2730,7 +2733,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.borderMuted,
     paddingHorizontal: 7,
     paddingVertical: 2,
-    borderRadius: 3,
+    borderRadius: 6,
   },
   personNoCapIdBadgeText: {
     fontSize: 10,
@@ -2749,7 +2752,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.moss,
     paddingHorizontal: 9,
     paddingVertical: 4,
-    borderRadius: 3,
+    borderRadius: 6,
   },
   checkedInPillText: {
     fontSize: 11,
@@ -2762,7 +2765,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.olive,
     paddingHorizontal: 9,
     paddingVertical: 5,
-    borderRadius: 3,
+    borderRadius: 6,
   },
   quickSignInMemberBtnText: {
     fontSize: 11,
@@ -2775,7 +2778,7 @@ const styles = StyleSheet.create({
   dashboardLocation: { fontSize: 13, fontWeight: '600', color: THEME.textSecondary, marginTop: 5 },
   descriptionBox: {
     backgroundColor: THEME.bgSubtle,
-    borderRadius: 5,
+    borderRadius: 7,
     padding: 12,
     marginTop: 12,
     borderWidth: 1.5,
@@ -2797,7 +2800,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.border,
     paddingVertical: 11,
     paddingHorizontal: 16,
-    borderRadius: 5,
+    borderRadius: 7,
     alignItems: 'center',
   },
   requestAttendanceBtnText: { color: THEME.textOnDark, fontSize: 14, fontWeight: '800' },
@@ -2807,14 +2810,14 @@ const styles = StyleSheet.create({
     borderColor: THEME.ochre,
     paddingVertical: 10,
     paddingHorizontal: 14,
-    borderRadius: 5,
+    borderRadius: 7,
   },
   viewAttendanceBtnText: { color: THEME.ochreDark, fontSize: 13, fontWeight: '800' },
   dashboardSectionCard: {
     backgroundColor: THEME.surface,
     borderWidth: 2,
     borderColor: THEME.border,
-    borderRadius: 6,
+    borderRadius: 8,
     padding: 16,
     shadowColor: THEME.shadow,
     shadowOffset: { width: 3, height: 3 },
@@ -2846,7 +2849,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.border,
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 4,
+    borderRadius: 7,
     flexShrink: 0,
   },
   rsvpYes: { backgroundColor: THEME.mossLight, borderColor: THEME.moss },
@@ -2869,7 +2872,7 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 490,
     backgroundColor: THEME.surface,
-    borderRadius: 6,
+    borderRadius: 8,
     padding: 20,
     borderWidth: 2,
     borderColor: THEME.border,
@@ -2882,7 +2885,7 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 400,
     backgroundColor: THEME.surface,
-    borderRadius: 6,
+    borderRadius: 8,
     padding: 20,
     borderWidth: 2,
     borderColor: THEME.border,
@@ -2913,7 +2916,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.bgSubtle,
     borderWidth: 2,
     borderColor: THEME.border,
-    borderRadius: 5,
+    borderRadius: 7,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 15,
@@ -2925,7 +2928,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.surfaceMuted,
     borderWidth: 1.5,
     borderColor: THEME.border,
-    borderRadius: 4,
+    borderRadius: 7,
     paddingHorizontal: 10,
     paddingVertical: 6,
     marginRight: 6,
@@ -2946,13 +2949,13 @@ const styles = StyleSheet.create({
     borderColor: THEME.border,
     paddingHorizontal: 9,
     paddingVertical: 4,
-    borderRadius: 4,
+    borderRadius: 7,
   },
   selectAllText: { fontSize: 11, fontWeight: '800', color: THEME.oliveDark },
   rosterListBox: {
     borderWidth: 2,
     borderColor: THEME.border,
-    borderRadius: 5,
+    borderRadius: 7,
     backgroundColor: THEME.bgSubtle,
     marginBottom: 16,
     overflow: 'hidden',
@@ -2971,7 +2974,7 @@ const styles = StyleSheet.create({
   checkbox: {
     width: 19,
     height: 19,
-    borderRadius: 3,
+    borderRadius: 6,
     borderWidth: 1.5,
     borderColor: THEME.border,
     backgroundColor: THEME.surface,
@@ -2996,7 +2999,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.ochre,
     paddingHorizontal: 7,
     paddingVertical: 2,
-    borderRadius: 4,
+    borderRadius: 7,
   },
   creatorLockPillText: { fontSize: 10, fontWeight: '800', color: THEME.ochreDark },
   inviteMemberEmail: { fontSize: 11, fontWeight: '600', color: THEME.textMuted },
@@ -3010,7 +3013,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.surfaceMuted,
     paddingVertical: 10,
     paddingHorizontal: 14,
-    borderRadius: 5,
+    borderRadius: 7,
     borderWidth: 2,
     borderColor: THEME.border,
   },
@@ -3021,7 +3024,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.border,
     paddingVertical: 10,
     paddingHorizontal: 18,
-    borderRadius: 5,
+    borderRadius: 7,
     alignItems: 'center',
   },
   submitBtnText: { color: THEME.textOnDark, fontSize: 14, fontWeight: '800' },
@@ -3031,7 +3034,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.border,
     paddingVertical: 10,
     paddingHorizontal: 18,
-    borderRadius: 5,
+    borderRadius: 7,
     alignItems: 'center',
   },
   confirmDeleteBtnText: { color: THEME.textOnDark, fontSize: 14, fontWeight: '800' },

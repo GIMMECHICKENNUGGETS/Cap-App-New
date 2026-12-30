@@ -55,7 +55,7 @@ export function CrossPlatformDateInput({ value, onChange }: DateInputProps) {
       style: {
         width: '100%',
         padding: '10px 12px',
-        borderRadius: 5,
+        borderRadius: 7,
         border: `1.5px solid ${THEME.border}`,
         fontSize: 15,
         fontWeight: 600,
@@ -130,7 +130,7 @@ export function CrossPlatformTimeInput({ value, onChange, placeholder = '18:30' 
       style: {
         width: '100%',
         padding: '10px 10px',
-        borderRadius: 5,
+        borderRadius: 7,
         border: `1.5px solid ${THEME.border}`,
         fontSize: 15,
         fontWeight: 600,
@@ -205,7 +205,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.bgSubtle,
     borderWidth: 1.5,
     borderColor: THEME.border,
-    borderRadius: 5,
+    borderRadius: 7,
     paddingHorizontal: 12,
     paddingVertical: 9,
     fontSize: 15,
@@ -216,7 +216,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.oliveLight,
     borderWidth: 1.5,
     borderColor: THEME.border,
-    borderRadius: 5,
+    borderRadius: 7,
     paddingHorizontal: 12,
     paddingVertical: 9,
   },
@@ -228,7 +228,7 @@ const styles = StyleSheet.create({
   nativePickerWrap: {
     marginTop: 8,
     backgroundColor: THEME.surfaceMuted,
-    borderRadius: 5,
+    borderRadius: 7,
     borderWidth: 1.5,
     borderColor: THEME.border,
     padding: 8,
@@ -239,7 +239,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.border,
     paddingHorizontal: 14,
     paddingVertical: 6,
-    borderRadius: 4,
+    borderRadius: 7,
   },
   doneBtnText: {
     color: THEME.textOnDark,

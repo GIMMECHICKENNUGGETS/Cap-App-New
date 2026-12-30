@@ -131,7 +131,7 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 460,
     borderWidth: 2,
-    borderRadius: 5,
+    borderRadius: 7,
     paddingRight: 14,
     paddingVertical: 12,
     paddingLeft: 12,

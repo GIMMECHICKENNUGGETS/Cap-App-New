@@ -12,10 +12,11 @@ import {
 } from 'react-native';
 import { AnimatedButton } from '@/components/AnimatedButton';
 import { CapEmblemLogo } from '@/components/CapEmblemLogo';
+import { showToast } from '@/components/ui/ToastHost';
 import { isValidCapId, sanitizeCapIdInput } from '@/lib/capFormat';
 import { showAppAlert } from '@/lib/notifications';
 import { supabase } from '@/lib/supabase';
-import { isDevAccessUser, THEME } from '@/lib/theme';
+import { isDevAccessUser, RADIUS, SHADOW, SPACE, THEME, TYPE } from '@/lib/theme';
 
 export const PENDING_CAP_ID_STORAGE_KEY = 'cap_squadron_pending_cap_id_v1';
 
@@ -198,11 +199,11 @@ export function CapIdRequiredModalHost() {
       setErrorText(null);
       await persistCapIdForUser(activeUser.id, clean);
       setNeedsCapId(false);
-      showAppAlert(
-        'CAP ID Linked',
-        `CAPID #${clean} has been saved to your profile and squadron rosters.`,
-        'success'
-      );
+      showToast({
+        title: 'CAPID linked',
+        description: `#${clean} saved to your profile and squadron rosters.`,
+        tone: 'success',
+      });
     } catch (err: any) {
       setErrorText(err?.message || 'Unable to save CAP ID. Please try again.');
     } finally {
@@ -299,29 +300,32 @@ export function CapIdRequiredModalHost() {
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(5, 9, 16, 0.85)',
+    backgroundColor: 'rgba(3, 5, 8, 0.82)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 18,
+    padding: SPACE.lg,
   },
   card: {
     width: '100%',
     maxWidth: 440,
-    backgroundColor: THEME.surface,
-    borderRadius: 4,
+    backgroundColor: '#0C1219',
+    borderRadius: RADIUS.lg,
     borderWidth: 1,
-    borderColor: THEME.border,
+    borderColor: THEME.borderStrong,
     overflow: 'hidden',
+    ...SHADOW.lg,
   },
   headerStrip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    backgroundColor: THEME.navBar,
+    gap: SPACE.md,
+    backgroundColor: '#0A0F16',
     borderBottomWidth: 1,
     borderBottomColor: THEME.border,
-    paddingHorizontal: 18,
-    paddingVertical: 14,
+    borderTopWidth: 2,
+    borderTopColor: THEME.ochre,
+    paddingHorizontal: SPACE.lg,
+    paddingVertical: SPACE.md,
   },
   headerDivider: {
     width: 1,
@@ -329,63 +333,65 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.border,
   },
   overline: {
-    fontSize: 10,
-    fontWeight: '800',
+    ...TYPE.micro,
+    fontSize: 9.5,
     color: THEME.ochreDark,
-    letterSpacing: 0.9,
+    letterSpacing: 1.2,
   },
   title: {
-    fontSize: 17,
-    fontWeight: '800',
+    ...TYPE.heading,
+    fontSize: 18,
     color: THEME.ink,
-    marginTop: 1,
+    marginTop: 2,
   },
   body: {
-    padding: 20,
+    padding: SPACE.xl,
   },
   subtitle: {
-    fontSize: 13,
+    ...TYPE.small,
     lineHeight: 19,
     color: THEME.textSecondary,
-    marginBottom: 16,
+    marginBottom: SPACE.lg,
   },
   inputGroup: {
-    marginBottom: 16,
+    marginBottom: SPACE.lg,
   },
   inputLabel: {
-    fontSize: 11,
-    fontWeight: '800',
+    ...TYPE.micro,
     color: THEME.ink,
-    letterSpacing: 0.6,
+    letterSpacing: 0.9,
     marginBottom: 6,
   },
   capIdInput: {
     backgroundColor: THEME.bgSubtle,
     borderWidth: 1,
-    borderColor: THEME.border,
-    borderRadius: 3,
-    paddingHorizontal: 13,
-    paddingVertical: 11,
-    fontSize: 18,
-    fontWeight: '800',
-    letterSpacing: 2,
+    borderColor: THEME.borderStrong,
+    borderRadius: RADIUS.sm,
+    paddingHorizontal: SPACE.md,
+    paddingVertical: SPACE.md,
+    fontSize: 20,
+    fontWeight: '900',
+    letterSpacing: 5,
+    textAlign: 'center',
     color: THEME.ink,
   },
   helperText: {
-    fontSize: 11,
+    ...TYPE.caption,
     color: THEME.textMuted,
     marginTop: 6,
   },
   errorBox: {
     backgroundColor: THEME.terracottaLight,
     borderWidth: 1,
-    borderColor: THEME.terracotta,
-    borderRadius: 3,
-    padding: 10,
-    marginBottom: 14,
+    borderColor: 'rgba(229, 72, 77, 0.55)',
+    borderLeftWidth: 3,
+    borderLeftColor: THEME.terracotta,
+    borderRadius: RADIUS.sm,
+    padding: SPACE.md,
+    marginBottom: SPACE.md,
   },
   errorText: {
-    fontSize: 12,
+    ...TYPE.small,
     fontWeight: '700',
     color: THEME.terracottaDark,
   },
@@ -393,31 +399,31 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    gap: 10,
+    gap: SPACE.sm,
   },
   signOutBtn: {
-    backgroundColor: THEME.surfaceMuted,
+    backgroundColor: 'transparent',
     borderWidth: 1,
     borderColor: THEME.border,
-    borderRadius: 3,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    borderRadius: RADIUS.sm,
+    paddingHorizontal: SPACE.lg,
+    paddingVertical: SPACE.sm + 3,
   },
   signOutBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
+    ...TYPE.caption,
     color: THEME.textSecondary,
   },
   saveBtn: {
     backgroundColor: THEME.olive,
     borderWidth: 1,
-    borderColor: '#3B82F6',
-    borderRadius: 3,
-    paddingHorizontal: 18,
-    paddingVertical: 10,
+    borderColor: '#5C93FF',
+    borderRadius: RADIUS.sm,
+    paddingHorizontal: SPACE.xl,
+    paddingVertical: SPACE.sm + 3,
+    ...SHADOW.sm,
   },
   saveBtnText: {
-    fontSize: 13,
+    ...TYPE.bodyStrong,
     fontWeight: '800',
     color: THEME.textOnDark,
   },

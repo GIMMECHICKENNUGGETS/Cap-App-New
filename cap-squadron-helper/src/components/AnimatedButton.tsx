@@ -1,13 +1,16 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Animated,
   Platform,
   Pressable,
   PressableProps,
   StyleProp,
   StyleSheet,
+  View,
   ViewStyle,
 } from 'react-native';
+import { THEME } from '../lib/theme';
 
 export interface AnimatedButtonProps extends Omit<PressableProps, 'style'> {
   style?: StyleProp<ViewStyle>;
@@ -22,19 +25,24 @@ export interface AnimatedButtonProps extends Omit<PressableProps, 'style'> {
     rel?: string;
     download?: boolean | string;
   };
+  /** Replaces children with a spinner and blocks presses. */
+  loading?: boolean;
   children?: React.ReactNode;
 }
 
 /**
- * Clean, responsive eServices-style blocky button without heavy offset drop-shadows.
- * Supports `outerStyle` for flex/grid layout sizing on the outer Pressable and
- * `href` / `hrefAttrs` for genuine `<a target="_blank">` anchor rendering on web.
+ * Midnight Ops button primitive.
+ * - 90ms scale-down on press (0.972) with spring release
+ * - subtle hover lift on web
+ * - keyboard focus ring for accessibility
+ * - `href` / `hrefAttrs` still render a genuine <a target="_blank"> on web
  */
 export function AnimatedButton({
   style,
   outerStyle,
   children,
   disabled,
+  loading,
   href,
   hrefAttrs,
   onPress,
@@ -46,6 +54,7 @@ export function AnimatedButton({
 }: AnimatedButtonProps) {
   const pressProgress = useRef(new Animated.Value(0)).current;
   const hoverProgress = useRef(new Animated.Value(0)).current;
+  const [focused, setFocused] = useState(false);
 
   const animatePress = (toValue: number) => {
     Animated.timing(pressProgress, {
@@ -58,19 +67,19 @@ export function AnimatedButton({
   const animateHover = (toValue: number) => {
     Animated.timing(hoverProgress, {
       toValue,
-      duration: 110,
+      duration: 120,
       useNativeDriver: true,
     }).start();
   };
 
   const scale = pressProgress.interpolate({
     inputRange: [0, 1],
-    outputRange: [1, 0.985],
+    outputRange: [1, 0.972],
   });
 
   const opacity = hoverProgress.interpolate({
     inputRange: [0, 1],
-    outputRange: [1, 0.92],
+    outputRange: [1, 0.94],
   });
 
   const webLinkProps =
@@ -84,8 +93,16 @@ export function AnimatedButton({
 
   return (
     <Pressable
-      disabled={disabled}
+      disabled={disabled || loading}
       onPress={onPress}
+      onFocus={(e: any) => {
+        setFocused(true);
+        (rest as any).onFocus?.(e);
+      }}
+      onBlur={(e: any) => {
+        setFocused(false);
+        (rest as any).onBlur?.(e);
+      }}
       onPressIn={(e) => {
         if (!disabled) animatePress(1);
         onPressIn?.(e);
@@ -104,6 +121,7 @@ export function AnimatedButton({
       }}
       style={[
         outerStyle,
+        focused && styles.focusedRing,
         Platform.OS === 'web'
           ? ({
               cursor: disabled ? 'not-allowed' : 'pointer',
@@ -120,12 +138,18 @@ export function AnimatedButton({
           disabled && styles.disabled,
           style,
           {
-            opacity: disabled ? 0.5 : opacity,
+            opacity: disabled ? 0.42 : opacity,
             transform: [{ scale }],
           },
         ]}
       >
-        {children}
+        {loading ? (
+          <View style={styles.spinnerRow}>
+            <ActivityIndicator size="small" color={THEME.textOnDark} />
+          </View>
+        ) : (
+          children
+        )}
       </Animated.View>
     </Pressable>
   );
@@ -134,5 +158,11 @@ export function AnimatedButton({
 const styles = StyleSheet.create({
   disabled: {
     opacity: 0.5,
+  },
+  focusedRing: Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : undefined,
+  spinnerRow: {
+    minHeight: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });
