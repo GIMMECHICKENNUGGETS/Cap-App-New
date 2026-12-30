@@ -4,7 +4,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AnimatedButton } from '@/components/AnimatedButton';
 import { AppBanner, BannerCategory, subscribeInAppBanner } from '@/lib/notifications';
-import { THEME } from '@/lib/theme';
+import { RADIUS, SHADOW, SPACE, THEME, TYPE } from '@/lib/theme';
 
 const CATEGORY_COLORS: Record<
   BannerCategory,
@@ -125,23 +125,25 @@ const styles = StyleSheet.create({
     right: 14,
     zIndex: 9999,
     alignItems: 'center',
-    gap: 10,
+    gap: SPACE.sm,
   },
   toast: {
     width: '100%',
     maxWidth: 460,
-    borderWidth: 2,
-    borderRadius: 7,
-    paddingRight: 14,
-    paddingVertical: 12,
-    paddingLeft: 12,
+    borderWidth: 1,
+    borderColor: THEME.borderStrong,
+    borderRadius: RADIUS.md,
+    paddingRight: SPACE.md,
+    paddingVertical: SPACE.md,
+    paddingLeft: SPACE.sm + 2,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
+    gap: SPACE.sm,
+    ...SHADOW.lg,
   },
   sideStripe: {
-    width: 5,
+    width: 3,
     alignSelf: 'stretch',
     borderRadius: 2,
   },
@@ -149,18 +151,17 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   title: {
-    fontSize: 13,
-    fontWeight: '800',
-    letterSpacing: 0.2,
+    ...TYPE.bodyStrong,
+    letterSpacing: 0.1,
   },
   body: {
-    fontSize: 12,
+    ...TYPE.caption,
+    fontWeight: '500',
     marginTop: 2,
     lineHeight: 16,
-    fontWeight: '500',
   },
   dismiss: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '800',
     paddingHorizontal: 4,
   },

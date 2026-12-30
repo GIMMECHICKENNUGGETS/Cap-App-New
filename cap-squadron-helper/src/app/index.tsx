@@ -738,6 +738,7 @@ export default function HomeScreen() {
   if (!user) {
     return (
       <SafeAreaView style={styles.authScreen}>
+        <View pointerEvents="none" style={styles.authAura} />
         <ScrollView
           contentContainerStyle={styles.authScrollContent}
           keyboardShouldPersistTaps="handled"
@@ -989,7 +990,8 @@ export default function HomeScreen() {
 
   return (
     <SafeAreaView style={styles.homeScreen} edges={['top']}>
-      {/* eServices-Style Dark Blocky Top Menu Bar */}
+      <View pointerEvents="none" style={styles.homeAura} />
+      {/* Command bar */}
       <View style={styles.appBar}>
         <View style={styles.appBarInner}>
           <View style={styles.appBarLeft}>
@@ -1311,6 +1313,16 @@ const styles = StyleSheet.create({
   authScreen: {
     flex: 1,
     backgroundColor: THEME.bg,
+    overflow: 'hidden',
+  },
+  authAura: {
+    position: 'absolute',
+    top: -180,
+    alignSelf: 'center',
+    width: 560,
+    height: 380,
+    borderRadius: 280,
+    backgroundColor: 'rgba(47, 111, 237, 0.13)',
   },
   authScrollContent: {
     flexGrow: 1,
@@ -1614,6 +1626,16 @@ const styles = StyleSheet.create({
   homeScreen: {
     flex: 1,
     backgroundColor: THEME.bg,
+    overflow: 'hidden',
+  },
+  homeAura: {
+    position: 'absolute',
+    top: -240,
+    alignSelf: 'center',
+    width: 720,
+    height: 420,
+    borderRadius: 360,
+    backgroundColor: 'rgba(47, 111, 237, 0.09)',
   },
   appBar: {
     backgroundColor: THEME.navBar,

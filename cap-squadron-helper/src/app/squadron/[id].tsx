@@ -608,6 +608,8 @@ export default function SquadronWorkspaceScreen() {
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
+      <View pointerEvents="none" style={styles.screenAura} />
+
       {/* ── Command bar ─────────────────────────────────────────── */}
       <View style={styles.topNavShell}>
         <View style={styles.topCommandBar}>
@@ -859,7 +861,16 @@ export default function SquadronWorkspaceScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: THEME.bg },
+  screen: { flex: 1, backgroundColor: THEME.bg, overflow: 'hidden' },
+  screenAura: {
+    position: 'absolute',
+    top: -260,
+    alignSelf: 'center',
+    width: 760,
+    height: 420,
+    borderRadius: 380,
+    backgroundColor: 'rgba(47, 111, 237, 0.07)',
+  },
   centeredScreen: {
     flex: 1,
     backgroundColor: THEME.bg,
