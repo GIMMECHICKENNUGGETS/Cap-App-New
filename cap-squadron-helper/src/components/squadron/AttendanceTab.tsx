@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { AnimatedButton } from '@/components/AnimatedButton';
+import { SkeletonStack } from '@/components/ui/primitives';
 import {
   CrossPlatformDateInput,
   CrossPlatformTimeInput,
@@ -332,7 +333,7 @@ export default function AttendanceTab({
 
       {loading ? (
         <View style={styles.centeredBox}>
-          <ActivityIndicator size="large" color={THEME.olive} />
+          <SkeletonStack count={2} />
         </View>
       ) : events.length === 0 ? (
         <View style={styles.emptyCard}>
@@ -742,7 +743,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.border,
     paddingVertical: 10,
     paddingHorizontal: 15,
-    borderRadius: 5,
+    borderRadius: 7,
   },
   createBtnText: { color: THEME.textOnDark, fontSize: 13, fontWeight: '800' },
   centeredBox: { paddingVertical: 40, alignItems: 'center' },
@@ -750,7 +751,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.surface,
     borderWidth: 2,
     borderColor: THEME.border,
-    borderRadius: 6,
+    borderRadius: 8,
     padding: 30,
     alignItems: 'center',
   },
@@ -760,7 +761,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.surface,
     borderWidth: 1,
     borderColor: THEME.border,
-    borderRadius: 4,
+    borderRadius: 7,
     padding: 16,
     marginBottom: 14,
   },
@@ -789,7 +790,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.border,
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 5,
+    borderRadius: 7,
   },
   copyRosterBtnText: { fontSize: 12, fontWeight: '800', color: THEME.slateDark },
   deleteBtn: {
@@ -798,14 +799,14 @@ const styles = StyleSheet.create({
     borderColor: THEME.terracotta,
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 5,
+    borderRadius: 7,
   },
   deleteBtnText: { fontSize: 12, fontWeight: '800', color: THEME.terracottaDark },
   summaryStrip: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 },
   summaryBadge: {
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 4,
+    borderRadius: 7,
     borderWidth: 1.5,
     borderColor: THEME.border,
   },
@@ -818,7 +819,7 @@ const styles = StyleSheet.create({
     gap: 10,
     backgroundColor: THEME.bgSubtle,
     padding: 12,
-    borderRadius: 5,
+    borderRadius: 7,
     borderWidth: 1.5,
     borderColor: THEME.border,
     marginBottom: 14,
@@ -828,7 +829,7 @@ const styles = StyleSheet.create({
   rsvpChoiceBtn: {
     paddingHorizontal: 13,
     paddingVertical: 7,
-    borderRadius: 5,
+    borderRadius: 7,
     borderWidth: 2,
     borderColor: THEME.border,
   },
@@ -857,7 +858,7 @@ const styles = StyleSheet.create({
   statusPill: {
     paddingHorizontal: 9,
     paddingVertical: 3,
-    borderRadius: 4,
+    borderRadius: 7,
     borderWidth: 1.5,
     borderColor: THEME.border,
     flexShrink: 0,
@@ -882,7 +883,7 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 460,
     backgroundColor: THEME.surface,
-    borderRadius: 6,
+    borderRadius: 8,
     padding: 20,
     borderWidth: 2,
     borderColor: THEME.border,
@@ -895,7 +896,7 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 400,
     backgroundColor: THEME.surface,
-    borderRadius: 6,
+    borderRadius: 8,
     padding: 20,
     borderWidth: 2,
     borderColor: THEME.border,
@@ -919,7 +920,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.bgSubtle,
     borderWidth: 2,
     borderColor: THEME.border,
-    borderRadius: 5,
+    borderRadius: 7,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 15,
@@ -939,13 +940,13 @@ const styles = StyleSheet.create({
     borderColor: THEME.border,
     paddingHorizontal: 9,
     paddingVertical: 4,
-    borderRadius: 4,
+    borderRadius: 7,
   },
   selectAllText: { fontSize: 11, fontWeight: '800', color: THEME.oliveDark },
   rosterListBox: {
     borderWidth: 2,
     borderColor: THEME.border,
-    borderRadius: 5,
+    borderRadius: 7,
     marginBottom: 16,
     backgroundColor: THEME.bgSubtle,
     overflow: 'hidden',
@@ -964,7 +965,7 @@ const styles = StyleSheet.create({
   checkbox: {
     width: 19,
     height: 19,
-    borderRadius: 3,
+    borderRadius: 6,
     borderWidth: 1.5,
     borderColor: THEME.border,
     backgroundColor: THEME.surface,
@@ -989,7 +990,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.ochre,
     paddingHorizontal: 7,
     paddingVertical: 2,
-    borderRadius: 4,
+    borderRadius: 7,
   },
   creatorLockPillText: { fontSize: 10, fontWeight: '800', color: THEME.ochreDark },
   inviteMemberEmail: { fontSize: 11, fontWeight: '600', color: THEME.textMuted },
@@ -998,7 +999,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.surfaceMuted,
     paddingVertical: 10,
     paddingHorizontal: 14,
-    borderRadius: 5,
+    borderRadius: 7,
     borderWidth: 2,
     borderColor: THEME.border,
   },
@@ -1009,7 +1010,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.border,
     paddingVertical: 10,
     paddingHorizontal: 18,
-    borderRadius: 5,
+    borderRadius: 7,
     alignItems: 'center',
   },
   submitBtnText: { color: THEME.textOnDark, fontSize: 14, fontWeight: '800' },
@@ -1019,7 +1020,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.border,
     paddingVertical: 10,
     paddingHorizontal: 18,
-    borderRadius: 5,
+    borderRadius: 7,
     alignItems: 'center',
   },
   confirmDeleteBtnText: { color: THEME.textOnDark, fontSize: 14, fontWeight: '800' },

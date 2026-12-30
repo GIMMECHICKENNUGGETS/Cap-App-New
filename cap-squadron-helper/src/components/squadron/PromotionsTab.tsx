@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { AnimatedButton } from '@/components/AnimatedButton';
+import { SkeletonStack } from '@/components/ui/primitives';
 import { getCadetRankTier } from '@/lib/capFormat';
 import { showAppAlert } from '@/lib/notifications';
 import { supabase } from '@/lib/supabase';
@@ -853,7 +854,7 @@ export default function PromotionsTab({
 
       {loading ? (
         <View style={styles.centeredBox}>
-          <ActivityIndicator size="large" color={THEME.olive} />
+          <SkeletonStack count={2} />
         </View>
       ) : displayedCadets.length === 0 ? (
         <View style={styles.emptyCard}>
@@ -1341,7 +1342,7 @@ const styles = StyleSheet.create({
   container: { width: '100%' },
   headerCard: {
     backgroundColor: THEME.surface,
-    borderRadius: 4,
+    borderRadius: 7,
     borderWidth: 1,
     borderColor: THEME.border,
     padding: 16,
@@ -1378,7 +1379,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.border,
     paddingVertical: 8,
     paddingHorizontal: 13,
-    borderRadius: 5,
+    borderRadius: 7,
   },
   superChartRefBtnText: {
     fontSize: 12,
@@ -1399,7 +1400,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.surface,
     borderWidth: 1,
     borderColor: THEME.border,
-    borderRadius: 4,
+    borderRadius: 7,
     minWidth: 215,
     paddingRight: 5,
   },
@@ -1422,14 +1423,14 @@ const styles = StyleSheet.create({
   filterBtn: {
     paddingVertical: 7,
     paddingHorizontal: 12,
-    borderRadius: 3,
+    borderRadius: 6,
     borderWidth: 1,
     borderColor: THEME.border,
     backgroundColor: THEME.surface,
   },
   filterBtnActive: {
     backgroundColor: THEME.olive,
-    borderColor: '#3B82F6',
+    borderColor: '#4C8DFF',
   },
   filterBtnReadyActive: {
     backgroundColor: THEME.ochre,
@@ -1449,7 +1450,7 @@ const styles = StyleSheet.create({
   },
   weeklyQueueCard: {
     backgroundColor: THEME.surface,
-    borderRadius: 4,
+    borderRadius: 7,
     borderWidth: 1,
     borderColor: THEME.ochre,
     padding: 15,
@@ -1481,7 +1482,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.ochre,
     paddingHorizontal: 9,
     paddingVertical: 4,
-    borderRadius: 4,
+    borderRadius: 7,
   },
   permBadgeText: {
     fontSize: 10,
@@ -1504,7 +1505,7 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 10,
     backgroundColor: THEME.bgSubtle,
-    borderRadius: 5,
+    borderRadius: 7,
     borderWidth: 1.5,
     borderColor: THEME.border,
     padding: 11,
@@ -1524,7 +1525,7 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: 4,
+    borderRadius: 7,
   },
   queueTypePillText: {
     fontSize: 10,
@@ -1542,7 +1543,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.moss,
     paddingHorizontal: 11,
     paddingVertical: 7,
-    borderRadius: 5,
+    borderRadius: 7,
   },
   completeQueueBtnText: {
     fontSize: 12,
@@ -1552,7 +1553,7 @@ const styles = StyleSheet.create({
   centeredBox: { paddingVertical: 40, alignItems: 'center' },
   emptyCard: {
     backgroundColor: THEME.surface,
-    borderRadius: 6,
+    borderRadius: 8,
     borderWidth: 2,
     borderColor: THEME.border,
     padding: 28,
@@ -1567,7 +1568,7 @@ const styles = StyleSheet.create({
   },
   cadetCard: {
     backgroundColor: THEME.surface,
-    borderRadius: 4,
+    borderRadius: 7,
     borderWidth: 1,
     borderColor: THEME.border,
     padding: 15,
@@ -1582,7 +1583,7 @@ const styles = StyleSheet.create({
   avatar: {
     width: 42,
     height: 42,
-    borderRadius: 5,
+    borderRadius: 7,
     backgroundColor: THEME.oliveLight,
     borderWidth: 2,
     borderColor: THEME.border,
@@ -1600,7 +1601,7 @@ const styles = StyleSheet.create({
   cadetName: { fontSize: 16, fontWeight: '900', color: THEME.ink },
   gradeBadge: {
     backgroundColor: THEME.oliveLight,
-    borderRadius: 4,
+    borderRadius: 7,
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderWidth: 1.5,
@@ -1609,7 +1610,7 @@ const styles = StyleSheet.create({
   gradeBadgeText: { fontSize: 11, fontWeight: '800', color: THEME.oliveDark },
   phaseBadge: {
     backgroundColor: THEME.surfaceMuted,
-    borderRadius: 4,
+    borderRadius: 7,
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderWidth: 1.5,
@@ -1622,7 +1623,7 @@ const styles = StyleSheet.create({
   },
   youBadge: {
     backgroundColor: THEME.ochreLight,
-    borderRadius: 4,
+    borderRadius: 7,
     borderWidth: 1,
     borderColor: THEME.ochre,
     paddingHorizontal: 7,
@@ -1630,7 +1631,7 @@ const styles = StyleSheet.create({
   },
   youBadgeText: { fontSize: 10, fontWeight: '900', color: THEME.ochreDark },
   activeRequestPill: {
-    borderRadius: 4,
+    borderRadius: 7,
     borderWidth: 1.5,
     paddingHorizontal: 8,
     paddingVertical: 2,
@@ -1652,7 +1653,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.border,
     paddingHorizontal: 11,
     paddingVertical: 7,
-    borderRadius: 5,
+    borderRadius: 7,
   },
   editTargetBtnText: { fontSize: 12, fontWeight: '800', color: THEME.ink },
   progressTrackWrap: {
@@ -1665,7 +1666,7 @@ const styles = StyleSheet.create({
   progressTrack: {
     flex: 1,
     height: 9,
-    borderRadius: 3,
+    borderRadius: 6,
     backgroundColor: THEME.surfaceMuted,
     borderWidth: 1,
     borderColor: THEME.border,
@@ -1695,7 +1696,7 @@ const styles = StyleSheet.create({
     gap: 7,
     paddingVertical: 8,
     paddingHorizontal: 12,
-    borderRadius: 5,
+    borderRadius: 7,
     borderWidth: 2,
     borderColor: THEME.border,
     backgroundColor: THEME.surfaceMuted,
@@ -1710,7 +1711,7 @@ const styles = StyleSheet.create({
   pillarCheckCircle: {
     width: 18,
     height: 18,
-    borderRadius: 3,
+    borderRadius: 6,
     borderWidth: 1.5,
     borderColor: THEME.border,
     backgroundColor: THEME.surface,
@@ -1746,7 +1747,7 @@ const styles = StyleSheet.create({
   reqOptionBtn: {
     paddingVertical: 8,
     paddingHorizontal: 13,
-    borderRadius: 5,
+    borderRadius: 7,
     borderWidth: 2,
     borderColor: THEME.border,
     backgroundColor: THEME.surfaceMuted,
@@ -1774,7 +1775,7 @@ const styles = StyleSheet.create({
   clearReqBtn: {
     paddingVertical: 7,
     paddingHorizontal: 11,
-    borderRadius: 5,
+    borderRadius: 7,
     borderWidth: 1.5,
     borderColor: THEME.border,
     backgroundColor: THEME.surface,
@@ -1787,7 +1788,7 @@ const styles = StyleSheet.create({
   notesBox: {
     marginTop: 12,
     backgroundColor: THEME.bgSubtle,
-    borderRadius: 5,
+    borderRadius: 7,
     padding: 10,
     borderWidth: 1.5,
     borderColor: THEME.borderMuted,
@@ -1811,7 +1812,7 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 500,
     backgroundColor: THEME.surface,
-    borderRadius: 6,
+    borderRadius: 8,
     borderWidth: 2,
     borderColor: THEME.border,
     padding: 20,
@@ -1840,7 +1841,7 @@ const styles = StyleSheet.create({
     maxHeight: 240,
     borderWidth: 2,
     borderColor: THEME.border,
-    borderRadius: 5,
+    borderRadius: 7,
     marginBottom: 14,
     backgroundColor: THEME.bgSubtle,
   },
@@ -1877,7 +1878,7 @@ const styles = StyleSheet.create({
   notesInput: {
     borderWidth: 2,
     borderColor: THEME.border,
-    borderRadius: 5,
+    borderRadius: 7,
     backgroundColor: THEME.bgSubtle,
     padding: 12,
     minHeight: 72,
@@ -1897,7 +1898,7 @@ const styles = StyleSheet.create({
   refStepBadge: {
     width: 24,
     height: 24,
-    borderRadius: 4,
+    borderRadius: 7,
     backgroundColor: THEME.oliveLight,
     borderWidth: 1,
     borderColor: THEME.border,
@@ -1931,7 +1932,7 @@ const styles = StyleSheet.create({
   cancelBtn: {
     paddingVertical: 10,
     paddingHorizontal: 15,
-    borderRadius: 5,
+    borderRadius: 7,
     borderWidth: 2,
     borderColor: THEME.border,
     backgroundColor: THEME.surfaceMuted,
@@ -1940,7 +1941,7 @@ const styles = StyleSheet.create({
   saveBtn: {
     paddingVertical: 10,
     paddingHorizontal: 18,
-    borderRadius: 5,
+    borderRadius: 7,
     borderWidth: 2,
     borderColor: THEME.border,
     backgroundColor: THEME.olive,
