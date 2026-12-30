@@ -25,6 +25,7 @@ interface ChainOfCommandTabProps {
 }
 
 const PAN_THRESHOLD = 6;
+const WEB_PAN_THRESHOLD = 4;
 const LINE_COLOR = THEME.border;
 
 const PRESET_BILLETS = [
@@ -83,6 +84,7 @@ export default function ChainOfCommandTab({
   const isDraggingTouchRef = useRef(false);
 
   const isMouseDownRef = useRef(false);
+  const isMouseDraggingRef = useRef(false);
   const mouseStartRef = useRef({ x: 0, y: 0 });
   const viewportRef = useRef<any>(null);
 
@@ -115,6 +117,29 @@ export default function ChainOfCommandTab({
       el.removeEventListener('wheel', handleWheel);
     };
   }, [nodes.length]);
+
+  // Release the drag lock if the mouse is released outside the canvas/window.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const handleUp = () => {
+      if (!isMouseDownRef.current && !isMouseDraggingRef.current) return;
+      isMouseDownRef.current = false;
+      isMouseDraggingRef.current = false;
+      if (typeof document !== 'undefined') {
+        const style = document.body.style as any;
+        style.userSelect = '';
+        style.webkitUserSelect = '';
+        style.cursor = '';
+      }
+    };
+    window.addEventListener('mouseup', handleUp);
+    window.addEventListener('blur', handleUp);
+    return () => {
+      window.removeEventListener('mouseup', handleUp);
+      window.removeEventListener('blur', handleUp);
+      handleUp();
+    };
+  }, []);
 
   const persistNodes = async (nextNodes: ChainNode[]) => {
     if (!targetSquadronId) return;
@@ -203,27 +228,80 @@ export default function ChainOfCommandTab({
     if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
   };
 
+  /**
+   * Web pan-drag.
+   *
+   * Dragging a canvas used to trigger the browser's native text selection, which
+   * highlighted every role title it crossed and made the chart feel broken. Now:
+   *  - mousedown is only armed for the left button over non-interactive canvas space
+   *  - the default selection/dragstart behaviour is cancelled
+   *  - document selection is locked while dragging and restored on release
+   *  - a 4px threshold keeps simple clicks from nudging the chart
+   *  - a window-level mouseup ends the drag even outside the viewport
+   */
+  const setGlobalDragLock = (locked: boolean) => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const style = document.body.style as any;
+    if (locked) {
+      style.userSelect = 'none';
+      style.webkitUserSelect = 'none';
+      style.cursor = 'grabbing';
+    } else {
+      style.userSelect = '';
+      style.webkitUserSelect = '';
+      style.cursor = '';
+    }
+  };
+
+  const endWebDrag = () => {
+    if (!isMouseDownRef.current && !isMouseDraggingRef.current) return;
+    isMouseDownRef.current = false;
+    isMouseDraggingRef.current = false;
+    setGlobalDragLock(false);
+  };
+
+  const isInteractiveTarget = (target: any) => {
+    if (!target || typeof target.closest !== 'function') return false;
+    return Boolean(
+      target.closest(
+        'button, a, input, textarea, select, label, [role="button"], [data-chain-interactive="true"]'
+      )
+    );
+  };
+
   const webMouseHandlers =
     Platform.OS === 'web'
       ? {
           onMouseDown: (e: any) => {
-            if (e.button === 0) {
-              isMouseDownRef.current = true;
-              mouseStartRef.current = { x: e.clientX, y: e.clientY };
-              panStartRef.current = { ...panRef.current };
-            }
+            if (e.button !== 0) return;
+            if (isInteractiveTarget(e.target)) return;
+            // Stop the browser from starting a text selection / native drag.
+            e.preventDefault();
+            isMouseDownRef.current = true;
+            isMouseDraggingRef.current = false;
+            mouseStartRef.current = { x: e.clientX, y: e.clientY };
+            panStartRef.current = { ...panRef.current };
+            setGlobalDragLock(true);
           },
           onMouseMove: (e: any) => {
             if (!isMouseDownRef.current) return;
+            e.preventDefault();
             const dx = e.clientX - mouseStartRef.current.x;
             const dy = e.clientY - mouseStartRef.current.y;
+            if (!isMouseDraggingRef.current && Math.hypot(dx, dy) < WEB_PAN_THRESHOLD) {
+              return;
+            }
+            isMouseDraggingRef.current = true;
             setPan({ x: panStartRef.current.x + dx, y: panStartRef.current.y + dy });
           },
           onMouseUp: () => {
-            isMouseDownRef.current = false;
+            endWebDrag();
           },
           onMouseLeave: () => {
-            isMouseDownRef.current = false;
+            endWebDrag();
+          },
+          onDragStart: (e: any) => {
+            e.preventDefault();
           },
         }
       : {};
@@ -901,8 +979,19 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
+    // Dragging must never start a text selection on web
+    ...(Platform.OS === 'web'
+      ? ({ userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' } as any)
+      : null),
   },
-  canvasStage: { alignItems: 'center', justifyContent: 'center', padding: 36 },
+  canvasStage: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 36,
+    ...(Platform.OS === 'web'
+      ? ({ userSelect: 'none', WebkitUserSelect: 'none' } as any)
+      : null),
+  },
   rootsRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 32 },
   branchColumn: { alignItems: 'center' },
   nodeCard: {
